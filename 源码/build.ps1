@@ -1,0 +1,22 @@
+﻿$ErrorActionPreference='Stop'
+Set-Location -LiteralPath (Split-Path $PSScriptRoot)
+$csc="$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+function Interop($type,$name) {
+    $dll=Get-ChildItem "$env:WINDIR\assembly\$type\$name" -Recurse -Filter '*.dll' | Select-Object -First 1
+    if (!$dll) {throw "Missing Office interop assembly: $name"}
+    $dll.FullName
+}
+$excel=Interop 'GAC_MSIL' 'Microsoft.Office.Interop.Excel'
+$office=Interop 'GAC_MSIL' 'office'
+$ext=Interop 'GAC' 'Extensibility'
+$icons=Get-ChildItem '图标' -Filter '*-*.png' | ForEach-Object { '/resource:'+$_.FullName+','+$_.Name }
+New-Item -ItemType Directory -Force '构建','发布' | Out-Null
+& $csc /nologo /utf8output /codepage:65001 /target:library /optimize+ /out:构建\ChageToolbox.dll "/link:$excel" "/link:$office" "/link:$ext" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /resource:源码\ribbon.xml,ribbon.xml @icons 源码\Data.cs 源码\MultiBook.cs 源码\Ribbon.cs
+if($LASTEXITCODE){throw 'Add-in build failed'}
+if(Test-Path '源码\msi.py'){
+    python '源码\msi.py'
+    if($LASTEXITCODE){throw 'Package build failed'}
+    & $csc /nologo /utf8output /codepage:65001 /target:winexe /platform:anycpu /optimize+ /out:发布\查哥工具箱安装程序.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /resource:构建\x64.msi,x64.msi /resource:构建\x86.msi,x86.msi 源码\Setup.cs
+    if($LASTEXITCODE){throw 'Installer build failed'}
+}
+

@@ -1,0 +1,45 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using X=Microsoft.Office.Interop.Excel;
+using Chage;
+class Verify {
+    static void Check(bool ok,string test){if(!ok)throw new Exception(test);Console.WriteLine("OK "+test);}
+    [STAThread] static int Main(string[] args){
+        X.Application app=null; X.Workbook source=null, merged=null, tabs=null;
+        try{
+            app=new X.Application();app.DisplayAlerts=false;
+            source=app.Workbooks.Open(Path.GetFullPath(args[0]),ReadOnly:true);
+            var src=source.Worksheets.Cast<X.Worksheet>().Select(w=>Records.Read(Records.ForMerge(w,1))).ToArray();
+            merged=Operations.Merge(app,src);
+            var detail=(X.Worksheet)merged.Worksheets[1];
+            var data=Records.Read(detail.UsedRange);
+            Check(data.Rows.Count==8 && (string)detail.Cells[6,2].Value2=="苏晴","8 merged rows with reordered columns");
+            Check((string)detail.Cells[2,1].Text=="00123" && (string)detail.Cells[6,7].Value2=="十月培训","display format and source column");
+            Check((double)((X.Worksheet)merged.Worksheets[2]).Cells[4,2].Value2==8,"audit total");
+            var groups=Operations.Groups(data,2,false);
+            tabs=Operations.SplitSheets(app,data,groups);
+            Check(tabs.Worksheets.Count==6 && groups.Select(g=>g.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()==6,"6 unique sheets including blank and name collisions");
+            int total=0;
+            foreach(var g in groups){
+                var t=Records.Read(((X.Worksheet)tabs.Worksheets[g.Name]).UsedRange);
+                Check(t.Rows.Count==g.Rows.Count && t.Rows.All(r=>Object.Equals(t.Values[r,3],data.Values[g.Rows[0],3])),"sheet "+g.Name);total+=t.Rows.Count;
+            }
+            Check(total==8,"sheet split row conservation");
+            var files=Operations.Groups(data,2,true);
+            var result=Operations.SplitFiles(app,data,files,Path.GetFullPath(args[1]));
+            Check(Directory.GetFiles(result,"*.xlsx").Length==6,"6 ordinary xlsx files");
+            foreach(var f in files){
+                var b=app.Workbooks.Open(Path.Combine(result,f.Name+".xlsx"),ReadOnly:true);
+                try {
+                    var t=Records.Read(((X.Worksheet)b.Worksheets[1]).UsedRange);
+                    Check(b.Worksheets.Count==1 && t.Rows.Count==f.Rows.Count && t.Rows.All(r=>Object.Equals(t.Values[r,3],data.Values[f.Rows[0],3])),"isolated file "+f.Name);
+                }finally{b.Close(false);}
+            }
+            VerifyBatch.Run(app,source,Path.GetFullPath(args[0]),args[1]);
+            return 0;
+        }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+        finally{if(tabs!=null)tabs.Close(false);if(merged!=null)merged.Close(false);if(source!=null)source.Close(false);if(app!=null)app.Quit();}
+    }
+}

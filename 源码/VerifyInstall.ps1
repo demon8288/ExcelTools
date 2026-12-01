@@ -1,0 +1,167 @@
+﻿param([string]$PreviousPackage,[switch]$UpgradeInPlace,[switch]$VerifyInstalled)
+$ErrorActionPreference='Stop'
+$project=Split-Path $PSScriptRoot
+$setup=Join-Path $project '发布\查哥工具箱安装程序.exe'
+$resultDir=Join-Path $project '构建'
+$addinKey='HKCU:\Software\Microsoft\Office\Excel\Addins\Chage.ExcelToolbox'
+$installedDll=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ChageExcelToolbox\ChageToolbox.dll'
+if (($UpgradeInPlace -or $VerifyInstalled) -and $PreviousPackage){throw 'Choose only one upgrade mode.'}
+if (!$UpgradeInPlace -and !$VerifyInstalled -and ((Test-Path $addinKey) -or (Test-Path $installedDll))){throw 'Existing installation detected; leaving it untouched.'}
+if(!$VerifyInstalled -and (Get-Process Excel -ErrorAction SilentlyContinue)){throw 'Excel is running; leaving it untouched.'}
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
+$auto=[Windows.Automation.AutomationElement]
+function Named($el,$name) {
+    $condition=New-Object Windows.Automation.PropertyCondition($auto::NameProperty,$name)
+    $el.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+}
+function WaitNamed($root,$name,$seconds=12) {
+    $until=[DateTime]::Now.AddSeconds($seconds)
+    do {$el=Named $root $name;if($el){return $el};Start-Sleep -Milliseconds 250}while([DateTime]::Now -lt $until)
+    $names=$root.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Select-Object -First 18
+    throw ("UI control missing: "+$name+"; found "+($names -join " / "))
+}
+Add-Type 'using System; using System.Runtime.InteropServices; public static class UiButton { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp); [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id); }'
+function Press($button){
+    if($button.Current.NativeWindowHandle){
+        [void][UiButton]::PostMessage([IntPtr]$button.Current.NativeWindowHandle,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+    }else{$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
+}
+function RunSetup {
+    $process=Start-Process -FilePath $setup -PassThru
+    try {
+        $until=[DateTime]::Now.AddSeconds(15)
+        do{Start-Sleep -Milliseconds 250;$process.Refresh()}while(($process.MainWindowHandle -eq [IntPtr]::Zero) -and [DateTime]::Now -lt $until)
+        $form=$auto::FromHandle($process.MainWindowHandle)
+        $button=WaitNamed $form '安装'
+        Press $button
+        $done=WaitNamed $form '完成' 45
+        Press $done
+        if(!$process.WaitForExit(5000)){throw 'Setup window did not finish.'}
+    } finally {if(!$process.HasExited){[void]$process.CloseMainWindow()}}
+}
+Add-Type @"
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+public static class RibbonMouse {
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int x,y; }
+    [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr parent,Point point,uint flags);
+    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hwnd,ref Point p);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
+    public static void Click(int x,int y,int expectedPid,IntPtr root){
+        IntPtr hwnd=root;Point point;uint pid;
+        while(true){
+            point=new Point{x=x,y=y};ScreenToClient(hwnd,ref point);
+            IntPtr child=ChildWindowFromPointEx(hwnd,point,7);
+            if(child==IntPtr.Zero || child==hwnd)break;
+            hwnd=child;
+        }
+        GetWindowThreadProcessId(hwnd,out pid);
+        if(pid!=expectedPid)throw new InvalidOperationException("Excel button is covered.");
+        IntPtr p=(IntPtr)((point.y<<16)|(point.x&65535));
+        PostMessage(hwnd,0x200,IntPtr.Zero,p);PostMessage(hwnd,0x201,(IntPtr)1,p);PostMessage(hwnd,0x202,IntPtr.Zero,p);
+    }
+}
+"@ -ReferencedAssemblies System.Drawing
+function CheckButton($root,$name){
+    $b=WaitNamed $root $name
+    $r=$b.Current.BoundingRectangle
+    [RibbonMouse]::Click([int]($r.Left+$r.Width/2),[int]($r.Top+16),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
+    if($name -in @('多簿合为多表','多簿合为一表')){
+        foreach($buttonId in @(2,1)){
+            $notice=WaitNamed $auto::RootElement '跨工作簿合并提醒'
+            if($notice.Current.ProcessId -ne $root.Current.ProcessId){throw 'Unexpected reminder owner'}
+            $contents=($notice.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name}) -join ' '
+            if($contents -notlike '*保存并关闭*新建一个空白工作簿*继续选择文件*'){throw 'Incomplete reminder'}
+            $button=[UiButton]::GetDlgItem([IntPtr]$notice.Current.NativeWindowHandle,$buttonId)
+            if($button -eq [IntPtr]::Zero){throw 'Missing reminder button'}
+            [void][UiButton]::PostMessage($button,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+            if($buttonId -eq 2){
+                Start-Sleep -Milliseconds 450
+                if(Named $auto::RootElement ($name+' · 查哥工具箱')){throw 'Cancel unexpectedly opened file selection'}
+                [RibbonMouse]::Click([int]($r.Left+$r.Width/2),[int]($r.Top+16),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
+            }
+        }
+        Write-Output ('OK reminder, cancellation and continuation for '+$name)
+    }
+    $dialog=WaitNamed $auto::RootElement ($name+' · 查哥工具箱') 12
+    if($dialog.Current.ProcessId -ne $root.Current.ProcessId){throw 'Unexpected dialog owner'}
+    $cancel=WaitNamed $dialog '取消';Press $cancel
+    Start-Sleep -Milliseconds 450
+    Write-Output ('OK clicked '+$name+' and verified its dialog.')
+}
+function CheckExcel($showRibbon){
+    $app=New-Object -ComObject Excel.Application
+    $book=$null
+    try {
+        $app.DisplayAlerts=$false
+        $book=$app.Workbooks.Open((Join-Path $project '发布\培训记录练习.xlsx'),0,$true)
+        $plugin=$app.COMAddIns.Item('Chage.ExcelToolbox')
+        if(!$plugin.Connect){throw 'Excel listed but did not connect the add-in.'}
+        Write-Output 'OK Excel COM add-in connected.'
+        if($showRibbon){
+            $app.Visible=$true
+            $priorState=$app.WindowState
+            $app.WindowState=-4137
+            $collapsed=$app.CommandBars.GetPressedMso('MinimizeRibbon')
+            if($collapsed){$app.CommandBars.ExecuteMso('MinimizeRibbon')}
+            $root=$auto::FromHandle([IntPtr]$app.Hwnd)
+            $tab=WaitNamed $root '查哥工具箱' 20
+            try{$tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()}
+            catch{$tab.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
+            Start-Sleep -Milliseconds 450
+            if(!(Named $root '当前簿选表合并')){
+                $rect=$tab.Current.BoundingRectangle
+                [RibbonMouse]::Click([int]($rect.Left+$rect.Width/2),[int]($rect.Top+$rect.Height/2),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
+            }
+            foreach($name in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿')){
+                $b=WaitNamed $root $name
+                Write-Output ("OK ribbon "+$b.Current.Name+" "+$b.Current.BoundingRectangle)
+            }
+            $first=Named $root '当前簿选表合并';$last=Named $root '按列拆成工作簿'
+            $r1=$first.Current.BoundingRectangle;$r2=$last.Current.BoundingRectangle
+            if($r1.Width -gt 0 -and $r2.Width -gt 0){
+                $screen=New-Object Drawing.Bitmap([int]($r2.Right-$r1.Left+8),[int]($r1.Height+8))
+                $graphics=[Drawing.Graphics]::FromImage($screen)
+                try{$graphics.CopyFromScreen([int]$r1.Left-4,[int]$r1.Top-4,0,0,$screen.Size);$screen.Save((Join-Path $resultDir 'Excel功能区实测.png'))}finally{$graphics.Dispose();$screen.Dispose()}
+            }
+            foreach($label in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿')) {CheckButton $root $label}
+        }
+    }finally{
+        if($showRibbon -and $collapsed){$app.CommandBars.ExecuteMso('MinimizeRibbon')}
+        if($showRibbon -and $priorState){$app.WindowState=$priorState}
+        if($book){$book.Close($false);[void][Runtime.InteropServices.Marshal]::ReleaseComObject($book)}
+        if($plugin){[void][Runtime.InteropServices.Marshal]::ReleaseComObject($plugin)}
+        $app.Quit();[void][Runtime.InteropServices.Marshal]::ReleaseComObject($app)
+        [GC]::Collect();[GC]::WaitForPendingFinalizers()
+    }
+}
+try {
+    if($UpgradeInPlace -and (Test-Path $installedDll)){Write-Output ('Prior version: '+(Get-Item $installedDll).VersionInfo.FileVersion)}
+    if($PreviousPackage) {
+        $previous=(Resolve-Path -LiteralPath $PreviousPackage).Path
+        $install=Start-Process msiexec.exe -ArgumentList ('/i "'+$previous+'" /qn /norestart') -WindowStyle Hidden -Wait -PassThru
+        if($install.ExitCode -ne 0 -or (Get-Item $installedDll).VersionInfo.FileVersion -ne '1.0.0.0'){throw 'Could not provision test version 1.0.'}
+        Write-Output 'OK provisioned 1.0 for upgrade test.'
+    }
+    if(!$VerifyInstalled){RunSetup}
+    if(!(Test-Path $installedDll)){throw 'Installed DLL missing.'}
+    if((Get-Item $installedDll).VersionInfo.FileVersion -ne '1.1.1.0'){throw 'Incorrect installed version.'}
+    Write-Output 'OK installed file version.'
+    if(!$UpgradeInPlace -and !$VerifyInstalled){RunSetup;Write-Output "OK reinstalled from EXE."}
+    CheckExcel $true
+    for($i=0;$i -lt 20 -and (Get-Process EXCEL -ErrorAction SilentlyContinue);$i++){Start-Sleep -Milliseconds 300}
+    [GC]::Collect();[GC]::WaitForPendingFinalizers()
+    CheckExcel $false
+}finally{
+    if(!$UpgradeInPlace -and !$VerifyInstalled -and (Test-Path $addinKey)){
+        $product=if([Environment]::Is64BitOperatingSystem -and (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\excel.exe') -and ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue).Platform -eq 'x64')){'{F21590E8-C822-5FF6-979E-757D1DE21ED4}'}else{'{2A827F22-FCF8-5294-9D19-2026B7FCC7C9}'}
+        if($PreviousPackage -and (Get-Item $installedDll).VersionInfo.FileVersion -eq '1.0.0.0'){$product='"'+$previous+'"'}
+        $msi=Start-Process msiexec.exe -ArgumentList @('/x',$product,'/qn','/norestart') -WindowStyle Hidden -Wait -PassThru
+        if($msi.ExitCode -ne 0){throw "Uninstall failed $($msi.ExitCode)"}
+        if((Test-Path $installedDll) -or (Test-Path $addinKey)){throw 'Product still present after uninstall.'}
+        Write-Output 'OK verified uninstall.'
+    }
+}
+

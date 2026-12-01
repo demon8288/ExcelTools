@@ -1,0 +1,15 @@
+# Local training materials and data produced by acceptance tests
+*.xlsx
+*.xls
+*.xlsb
+*.xlsm
+/源码/sample.mjs
+/构建/验收/
+/构建/*.ndjson
+
+# Installer authoring intermediates and local caches
+/构建/msi-*/
+/构建/*.msi
+__pycache__/
+*.pyc
+~$*

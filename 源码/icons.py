@@ -1,0 +1,102 @@
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+from math import floor
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / '图标'
+OUT.mkdir(exist_ok=True)
+GREEN = '#16875C'
+INK = '#24775C'
+MINT = '#E1F6EC'
+WHITE = '#F7FCF9'
+
+def icon(kind, size):
+    # Draw each size on its own grid, then antialias its contours.
+    scale = 12
+    im = Image.new('RGBA', (size * scale, size * scale))
+    draw = ImageDraw.Draw(im)
+    def pts(points):
+        return [(round(x*scale), round(y*scale)) for x,y in points]
+    def line(points, color=INK, width=1.7):
+        draw.line(pts(points), fill=color, width=round(width*scale), joint='curve')
+    def poly(points, fill, edge=None, width=1.6):
+        draw.polygon(pts(points), fill=fill)
+        if edge: line(points+[points[0]], edge, width)
+    def box(x,y,r,b,fill, edge=None, w=1.7, rad=1):
+        draw.rounded_rectangle(pts([(x,y),(r,b)]), radius=round(rad*scale),
+                               fill=fill, outline=edge,width=round(w*scale))
+    small = size == 16
+    if kind == 'merge':
+        if small:
+            for x,d in [(2,1),(14,-1)]:
+                line([(x,1),(x+3*d,4)],GREEN,1.5)
+                poly([(x+4*d,5.5),(x+.2*d,4.8),(x+3.7*d,1.8)],GREEN)
+            box(1,6.5,15,15,WHITE,INK,1.4)
+            line([(3,9.5),(13,9.5)],GREEN,1.4)
+            line([(3,12),(11,12)],INK,1)
+        else:
+            for x,d in [(5,1),(27,-1)]:
+                line([(x,2),(x+6*d,8)],GREEN,2.6)
+                poly([(x+8*d,10.7),(x+1*d,9.4),(x+7.4*d,3.3)],GREEN)
+            box(2,12,30,30,WHITE,INK,2,2)
+            for y,w in [(17,22),(21,22),(25,15)]:
+                line([(5,y),(5+w,y)],GREEN if y==17 else INK,1.7)
+    elif kind in ('stack','collect'):
+        # Two source files above one destination. Tabs distinguish a collection from a single ledger.
+        k=size/32
+        def rect(a,b,c,d,color,edge=INK):
+            box(a*k,b*k,c*k,d*k,color,edge,max(.9,1.6*k),k)
+        for x in (4,19):
+            rect(x,1,x+9,10,MINT)
+            line([((x+2)*k,5*k),((x+7)*k,5*k)],GREEN,max(.8,1.4*k))
+        line([(16*k,10*k),(16*k,14*k)],GREEN,max(1,2*k))
+        poly([(12*k,12*k),(20*k,12*k),(16*k,16*k)],GREEN)
+        rect(2,17,30,29,WHITE)
+        if kind=='collect':
+            for x in (4,12.5,21):
+                rect(x,25,x+7,31,GREEN if x==12.5 else MINT)
+        else:
+            for y in (21,25):
+                line([(5*k,y*k),(27*k,y*k)],GREEN,max(.8,1.6*k))
+    elif kind == 'tabs':
+        if small:
+            box(0.7,2,15.3,13,WHITE,INK,1.45)
+            line([(2,5),(14,5)],GREEN,1.2)
+            for x in [1.5,6,10.5]:
+                box(x,10,x+3.6,14,MINT if x!=6 else GREEN,INK,0.9,.5)
+        else:
+            box(1.5,4,30.5,26,WHITE,INK,2,2)
+            line([(3,10),(29,10)],GREEN,2)
+            line([(6,15),(22,15)],INK,1.5)
+            for x in [3.5,12,20.5]:
+                box(x,21,x+7.5,28.5,GREEN if x==12 else MINT,INK,1.5,1.4)
+    else:
+        for x in ([.7,9.2] if small else [2,18]):
+            w,h,y = (6.1,10.5,2.5) if small else (12,20,6)
+            fold=2.6 if small else 4.7
+            poly([(x,y),(x+w-fold,y),(x+w,y+fold),(x+w,y+h),(x,y+h)],WHITE,INK,1.2 if small else 1.85)
+            poly([(x+w-fold,y),(x+w-fold,y+fold),(x+w,y+fold)],GREEN)
+            line([(x+1.2,y+h*.6),(x+w-1.2,y+h*.6)],GREEN,1 if small else 1.8)
+    return im.resize((size,size),Image.Resampling.LANCZOS)
+
+names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
+for key,_ in names:
+    for size in (16,32):
+        icon(key,size).save(OUT/f'{key}-{size}.png')
+# Preview shows the exact PNG files on light and dark surfaces.
+preview=Image.new('RGB',(len(names)*180,244),'white')
+d=ImageDraw.Draw(preview)
+fontpath='C:/Windows/Fonts/msyh.ttc'
+font=ImageFont.truetype(fontpath,17)
+for row,(bg,fg) in enumerate([('#F8FBF9','#20392D'),('#252B29','#F1F6F3')]):
+    y=row*122
+    d.rectangle([0,y,preview.width,y+121],fill=bg)
+    for i,(key,label) in enumerate(names):
+        x=90+i*180
+        image=Image.open(OUT/f'{key}-32.png')
+        preview.paste(image,(x-16,y+20),image)
+        d.text((x,y+73),label,font=font,fill=fg,anchor='mm')
+        mini=Image.open(OUT/f'{key}-16.png')
+        preview.paste(mini,(x-8,y+93),mini)
+preview.save(OUT/'按钮预览.png')
+

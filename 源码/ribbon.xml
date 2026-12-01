@@ -1,0 +1,13 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon><tabs><tab id="chageTab" label="查哥工具箱">
+    <group id="chageGroup" label="合并">
+      <button id="merge" size="large" label="当前簿选表合并" getImage="Icon" onAction="Click" screentip="当前簿选表合并" supertip="勾选当前工作簿中的部分或全部工作表，汇总明细并核对行数。"/>
+      <button id="collect" size="large" label="多簿合为多表" getImage="Icon" onAction="Click" screentip="多个工作簿 → 一个工作簿、多张表" supertip="将所选工作簿的全部普通工作表复制到一个新工作簿，保留各自的表格布局。"/>
+      <button id="stack" size="large" label="多簿合为一表" getImage="Icon" onAction="Click" screentip="多个工作簿 → 一张汇总表" supertip="按表头对齐所有明细行，追加到一张工作表，显示来源文件和工作表。"/>
+    </group>
+    <group id="chageSplit" label="拆分">
+      <button id="tabs" size="large" label="按列拆成工作表" getImage="Icon" onAction="Click" screentip="按列拆成工作表" supertip="选一列，例如“部门”，在同一个新工作簿中为每个部门生成一张表。"/>
+      <button id="files" size="large" label="按列拆成工作簿" getImage="Icon" onAction="Click" screentip="按列拆成工作簿" supertip="选一列，例如“部门”，为每个部门生成一个可单独发送的 Excel 文件。"/>
+    </group>
+  </tab></tabs></ribbon>
+</customUI>
