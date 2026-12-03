@@ -38,6 +38,7 @@ class Verify {
                 }finally{b.Close(false);}
             }
             VerifyBatch.Run(app,source,Path.GetFullPath(args[0]),args[1]);
+            VerifySheetTools.Run(app,Path.GetFullPath(args[1]));
             return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
         finally{if(tabs!=null)tabs.Close(false);if(merged!=null)merged.Close(false);if(source!=null)source.Close(false);if(app!=null)app.Quit();}

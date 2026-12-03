@@ -58,6 +58,28 @@ def icon(kind, size):
         else:
             for y in (21,25):
                 line([(5*k,y*k),(27*k,y*k)],GREEN,max(.8,1.6*k))
+    elif kind in ('exportSheets', 'sheetIndex', 'backIndex'):
+        k = size/32
+        def stroke(points, color=GREEN, width=2.2):
+            line([(x*k, y*k) for x, y in points], color, width*k)
+        def panel(l, t, r, b):
+            box(l*k, t*k, r*k, b*k, WHITE, INK, 2*k, k)
+        if kind == 'exportSheets':
+            panel(2, 3, 20, 24)
+            stroke([(4, 9), (18, 9)])
+            panel(15, 13, 30, 30)
+            stroke([(18, 20), (27, 20)])
+            stroke([(18, 24), (25, 24)])
+        elif kind == 'sheetIndex':
+            panel(3, 2, 28, 30)
+            for y in (9, 16, 23):
+                stroke([(7, y), (10, y)], GREEN, 3)
+                stroke([(13, y), (24, y)], INK)
+        else:
+            panel(3, 2, 24, 29)
+            stroke([(7, 8), (18, 8)])
+            stroke([(29, 13), (29, 21), (13, 21)], GREEN, 4)
+            stroke([(18, 15), (12, 21), (18, 27)], GREEN, 4)
     elif kind == 'tabs':
         if small:
             box(0.7,2,15.3,13,WHITE,INK,1.45)
@@ -80,6 +102,7 @@ def icon(kind, size):
     return im.resize((size,size),Image.Resampling.LANCZOS)
 
 names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
+names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
 for key,_ in names:
     for size in (16,32):
         icon(key,size).save(OUT/f'{key}-{size}.png')

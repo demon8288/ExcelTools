@@ -11,7 +11,7 @@ using Office=Microsoft.Office.Core;
 using Excel=Microsoft.Office.Interop.Excel;
 
 [assembly:AssemblyVersion("1.0.0.0")]
-[assembly:AssemblyFileVersion("1.1.1.0")]
+[assembly:AssemblyFileVersion("1.2.0.0")]
 [assembly:AssemblyTitle("查哥工具箱")]
 [assembly:ComVisible(false)]
 namespace Chage {
@@ -67,8 +67,25 @@ namespace Chage {
                 }
                 var wb=app.ActiveWorkbook;
                 if(wb==null)throw new InvalidOperationException("请先打开要处理的工作簿。");
-                if(control.Id=="merge") Merge(owner,wb);
-                else Split(owner,control.Id=="files");
+                switch(control.Id) {
+                    case "merge": Merge(owner,wb); break;
+                    case "files": case "tabs": Split(owner,control.Id=="files"); break;
+                    case "exportSheets":
+                        using(var picker=new FolderBrowserDialog {Description="选择保存位置。每张普通工作表（含隐藏表）将单独保存为一个无宏 .xlsx 文件，跨表引用按当前值保存。"}){
+                            if(picker.ShowDialog(owner)!=DialogResult.OK)return;
+                            string folder=Operations.ExportWorksheets(wb,picker.SelectedPath);
+                            MessageBox.Show(owner,"已逐表导出 "+Directory.GetFiles(folder,"*.xlsx").Length+" 个工作簿。\n"+folder,"逐表另存工作簿");
+                        }
+                        break;
+                    case "sheetIndex": case "backIndex":
+                        bool returns=control.Id=="backIndex";
+                        int hidden=Operations.HiddenCount(wb);
+                        if(hidden>0 && MessageBox.Show(owner,"当前工作簿含 "+hidden+" 张隐藏工作表（包括深度隐藏）。为使每个目录项都能跳转，继续会在当前工作簿中显示这些表。是否继续？",
+                            "工作表可见性",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+                        var index=Operations.BuildIndex(wb,returns,hidden>0);
+                        MessageBox.Show(owner,"目录「"+index.Name+"」已放在最前面。"+(returns?"各表首行已添加返回目录链接。":"点击表名即可跳转。")+"\n保存当前工作簿后生效。","工作表导航");
+                        break;
+                }
             }catch(Exception ex){MessageBox.Show(owner,ex.Message,"查哥工具箱",MessageBoxButtons.OK,MessageBoxIcon.Information);}
         }
         void Merge(IWin32Window owner,Excel.Workbook wb) {

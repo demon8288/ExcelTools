@@ -8,8 +8,8 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
-[assembly:AssemblyVersion("1.1.1.0")]
-[assembly:AssemblyFileVersion("1.1.1.0")]
+[assembly:AssemblyVersion("1.2.0.0")]
+[assembly:AssemblyFileVersion("1.2.0.0")]
 [assembly:AssemblyTitle("查哥工具箱安装程序")]
 [assembly:AssemblyProduct("查哥工具箱")]
 namespace ChageSetup {
@@ -22,8 +22,8 @@ namespace ChageSetup {
             Text="查哥工具箱安装程序";Font=new Font("Microsoft YaHei UI",10);
             ClientSize=new Size(480,244);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;
-            var heading=new Label{Text="查哥工具箱 1.1.1",Font=new Font(Font.FontFamily,19,FontStyle.Bold),ForeColor=Color.FromArgb(25,106,75),AutoSize=true,Location=new Point(22,16)};
-            var features=new Label{Text="跨工作簿合并　·　当前簿选表合并　·　按列拆分",AutoSize=true,Location=new Point(24,66)};
+            var heading=new Label{Text="查哥工具箱 1.2.0",Font=new Font(Font.FontFamily,19,FontStyle.Bold),ForeColor=Color.FromArgb(25,106,75),AutoSize=true,Location=new Point(22,16)};
+            var features=new Label{Text="合并与拆分　·　逐表导出　·　工作表目录",AutoSize=true,Location=new Point(24,66)};
             status.SetBounds(24,108,430,76);
             status.Text="请先保存并关闭 Excel。本程序会为当前 Windows 用户安装工具箱。";
             install.Text="安装";install.SetBounds(267,188,90,32);
@@ -81,7 +81,7 @@ namespace ChageSetup {
             try {
                 using(var payload=Assembly.GetExecutingAssembly().GetManifestResourceStream(arch+".msi"))
                 using(var file=new FileStream(package,FileMode.CreateNew,FileAccess.Write,FileShare.None))payload.CopyTo(file);
-                string code=arch=="x64"?"{F21590E8-C822-5FF6-979E-757D1DE21ED4}":"{2A827F22-FCF8-5294-9D19-2026B7FCC7C9}";
+                string code=arch=="x64"?"{AF1F2EA1-5852-5475-89B4-18FEB7680287}":"{A2530BCD-D3CD-5526-8B7A-C30CE68E50F8}";
                 string args="/i \""+package+"\" /qn /norestart /L*v \""+log+"\"";
                 if(MsiQueryProductState(code)==5)args+=" REINSTALL=ALL REINSTALLMODE=amus";
                 var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),args){UseShellExecute=false,CreateNoWindow=true};

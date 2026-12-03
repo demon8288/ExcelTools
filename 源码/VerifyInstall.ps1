@@ -115,11 +115,11 @@ function CheckExcel($showRibbon){
                 $rect=$tab.Current.BoundingRectangle
                 [RibbonMouse]::Click([int]($rect.Left+$rect.Width/2),[int]($rect.Top+$rect.Height/2),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
             }
-            foreach($name in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿')){
+            foreach($name in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿','逐表另存工作簿','生成工作表目录','添加返回目录链接')){
                 $b=WaitNamed $root $name
                 Write-Output ("OK ribbon "+$b.Current.Name+" "+$b.Current.BoundingRectangle)
             }
-            $first=Named $root '当前簿选表合并';$last=Named $root '按列拆成工作簿'
+            $first=Named $root '当前簿选表合并';$last=Named $root '添加返回目录链接'
             $r1=$first.Current.BoundingRectangle;$r2=$last.Current.BoundingRectangle
             if($r1.Width -gt 0 -and $r2.Width -gt 0){
                 $screen=New-Object Drawing.Bitmap([int]($r2.Right-$r1.Left+8),[int]($r1.Height+8))
@@ -147,7 +147,7 @@ try {
     }
     if(!$VerifyInstalled){RunSetup}
     if(!(Test-Path $installedDll)){throw 'Installed DLL missing.'}
-    if((Get-Item $installedDll).VersionInfo.FileVersion -ne '1.1.1.0'){throw 'Incorrect installed version.'}
+    if((Get-Item $installedDll).VersionInfo.FileVersion -ne '1.2.0.0'){throw 'Incorrect installed version.'}
     Write-Output 'OK installed file version.'
     if(!$UpgradeInPlace -and !$VerifyInstalled){RunSetup;Write-Output "OK reinstalled from EXE."}
     CheckExcel $true
@@ -156,7 +156,7 @@ try {
     CheckExcel $false
 }finally{
     if(!$UpgradeInPlace -and !$VerifyInstalled -and (Test-Path $addinKey)){
-        $product=if([Environment]::Is64BitOperatingSystem -and (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\excel.exe') -and ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue).Platform -eq 'x64')){'{F21590E8-C822-5FF6-979E-757D1DE21ED4}'}else{'{2A827F22-FCF8-5294-9D19-2026B7FCC7C9}'}
+        $product=if([Environment]::Is64BitOperatingSystem -and (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\excel.exe') -and ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue).Platform -eq 'x64')){'{AF1F2EA1-5852-5475-89B4-18FEB7680287}'}else{'{A2530BCD-D3CD-5526-8B7A-C30CE68E50F8}'}
         if($PreviousPackage -and (Get-Item $installedDll).VersionInfo.FileVersion -eq '1.0.0.0'){$product='"'+$previous+'"'}
         $msi=Start-Process msiexec.exe -ArgumentList @('/x',$product,'/qn','/norestart') -WindowStyle Hidden -Wait -PassThru
         if($msi.ExitCode -ne 0){throw "Uninstall failed $($msi.ExitCode)"}

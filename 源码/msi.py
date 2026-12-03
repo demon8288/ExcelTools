@@ -29,7 +29,7 @@ save_summary=api('MsiSummaryInfoPersist',[U])
 commit=api('MsiDatabaseCommit',[U])
 close=api('MsiCloseHandle',[U])
 
-VERSION='1.1.1'
+VERSION='1.2.0'
 UPGRADE='{414097D5-056C-4FA7-B253-2ECC1AD24C49}'
 CLASS='{BF695240-0AD2-4D00-BBF5-8E43778FFA6B}'
 PROGID='Chage.ExcelToolbox'
@@ -43,8 +43,7 @@ def make(arch):
     archive=work/'payload.cab'
     subprocess.run(['makecab.exe','/D','CompressionType=MSZIP',str(BUILD/'ChageToolbox.dll'),str(archive)],check=True,stdout=subprocess.DEVNULL)
     # A single-file makecab archive retains its input name as the cabinet member.
-    path=BUILD/(arch+'.msi')
-    if path.exists(): path.unlink()
+    path=work/('package-'+uuid.uuid4().hex+'.msi')
     db=U()
     ok(db_open(str(path),P(3),c.byref(db)),'create')
     def table(name,cols,types,keys,rows):
@@ -86,6 +85,8 @@ def make(arch):
             ok(setprop(info,prop,2 if prop==1 else 3,value,None,None),'summary number')
         ok(save_summary(info),'persist');close(info);ok(commit(db),'commit')
     finally: close(db)
-    print(arch,guid(arch+VERSION),path.stat().st_size)
+    size=path.stat().st_size
+    os.replace(path,BUILD/(arch+'.msi'))
+    print(arch,guid(arch+VERSION),size)
 for architecture in ['x86','x64']:make(architecture)
 
