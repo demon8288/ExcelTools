@@ -58,13 +58,30 @@ def icon(kind, size):
         else:
             for y in (21,25):
                 line([(5*k,y*k),(27*k,y*k)],GREEN,max(.8,1.6*k))
-    elif kind in ('exportSheets', 'sheetIndex', 'backIndex'):
+    elif kind in ('exportSheets', 'sheetIndex', 'backIndex', 'listFiles', 'nameBooks', 'nameSheets'):
         k = size/32
         def stroke(points, color=GREEN, width=2.2):
             line([(x*k, y*k) for x, y in points], color, width*k)
         def panel(l, t, r, b):
             box(l*k, t*k, r*k, b*k, WHITE, INK, 2*k, k)
-        if kind == 'exportSheets':
+        if kind == 'listFiles':
+            panel(2, 8, 30, 28)
+            stroke([(3, 8), (3, 5), (12, 5), (15, 8)])
+            for y in (15, 21):
+                stroke([(6, y), (17, y)])
+                stroke([(21, y), (26, y)], INK)
+        elif kind in ('nameBooks', 'nameSheets'):
+            panel(3, 3, 23, 25)
+            stroke([(6, 9), (19, 9)])
+            if kind == 'nameSheets':
+                panel(5, 21, 14, 27)
+            else:
+                stroke([(7, 14), (14, 14)], INK)
+                stroke([(7, 18), (14, 18)], INK)
+            box(17*k, 17*k, 31*k, 31*k, GREEN, GREEN, k, 2*k)
+            stroke([(20, 24), (28, 24)], WHITE)
+            stroke([(24, 20), (24, 28)], WHITE)
+        elif kind == 'exportSheets':
             panel(2, 3, 20, 24)
             stroke([(4, 9), (18, 9)])
             panel(15, 13, 30, 30)
@@ -103,6 +120,7 @@ def icon(kind, size):
 
 names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
 names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
+names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
 for key,_ in names:
     for size in (16,32):
         icon(key,size).save(OUT/f'{key}-{size}.png')

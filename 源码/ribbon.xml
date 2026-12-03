@@ -14,5 +14,10 @@
       <button id="sheetIndex" size="large" label="生成工作表目录" getImage="Icon" onAction="Click" screentip="生成或刷新工作表目录" supertip="把目录放在最前面，点击表名即可跳转到对应工作表。"/>
       <button id="backIndex" size="large" label="添加返回目录链接" getImage="Icon" onAction="Click" screentip="从各工作表返回目录" supertip="刷新目录，并在其余各表首行最后一项右侧添加返回目录链接。"/>
     </group>
+    <group id="chageBatch" label="文件与名称">
+      <button id="listFiles" size="large" label="提取文件名" getImage="Icon" onAction="Click" screentip="提取文件名和后缀名" supertip="选择文件夹后，在新工作簿 A 列列出本层文件名，B 列列出带点的后缀。"/>
+      <button id="nameBooks" size="large" label="按名称建工作簿" getImage="Icon" onAction="Click" screentip="用选区中的名称创建工作簿" supertip="为每个非空单元格创建一份空白 .xlsx。名称无效或重名时，列出需修改的单元格。"/>
+      <button id="nameSheets" size="large" label="按名称建工作表" getImage="Icon" onAction="Click" screentip="用选区中的名称创建工作表" supertip="将选定的名称逐个用作新工作表标签，追加到当前工作簿末尾。"/>
+    </group>
   </tab></tabs></ribbon>
 </customUI>

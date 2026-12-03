@@ -11,7 +11,7 @@ using Office=Microsoft.Office.Core;
 using Excel=Microsoft.Office.Interop.Excel;
 
 [assembly:AssemblyVersion("1.0.0.0")]
-[assembly:AssemblyFileVersion("1.2.0.0")]
+[assembly:AssemblyFileVersion("1.3.0.0")]
 [assembly:AssemblyTitle("查哥工具箱")]
 [assembly:ComVisible(false)]
 namespace Chage {
@@ -50,6 +50,12 @@ namespace Chage {
         public void Click(Office.IRibbonControl control) {
             var owner=new WindowHandle(app.Hwnd);
             try {
+                if (control.Id == "listFiles") {
+                    using (var picker = new FolderBrowserDialog {Description="选择要列出文件的文件夹，仅提取本层文件。",ShowNewFolderButton=false}) {
+                        if (picker.ShowDialog(owner) == DialogResult.OK) Operations.ListFileNames(app,picker.SelectedPath);
+                    }
+                    return;
+                }
                 if(control.Id=="collect" || control.Id=="stack") {
                     bool keepSheets=control.Id=="collect";
                     const string reminder="如果也要合并当前打开的工作簿，请点“取消”，先保存并关闭该工作簿，再新建一个空白工作簿，从“查哥工具箱”重新运行本功能，并选择刚才关闭的文件。\n\n只合并其他文件，或已在空白工作簿中准备好，请点“确定”继续选择文件。";
@@ -68,6 +74,20 @@ namespace Chage {
                 var wb=app.ActiveWorkbook;
                 if(wb==null)throw new InvalidOperationException("请先打开要处理的工作簿。");
                 switch(control.Id) {
+                    case "nameBooks": case "nameSheets":
+                        var selected = app.Selection as Excel.Range;
+                        if (selected == null) throw new InvalidOperationException("请先选中要用作名称的单元格。");
+                        if (control.Id == "nameBooks") {
+                            using (var picker = new FolderBrowserDialog {Description="选择保存文件夹，每个非空名称将生成一份空白 .xlsx 工作簿。"}) {
+                                if (picker.ShowDialog(owner) != DialogResult.OK) return;
+                                int count = Operations.CreateNamedBooks(selected,picker.SelectedPath);
+                                MessageBox.Show(owner,"已创建 "+count+" 个工作簿。\n"+picker.SelectedPath,"按名称建工作簿");
+                            }
+                        } else {
+                            int count = Operations.CreateNamedSheets(selected);
+                            MessageBox.Show(owner,"已在当前工作簿末尾添加 "+count+" 张工作表。请按需保存工作簿。","按名称建工作表");
+                        }
+                        break;
                     case "merge": Merge(owner,wb); break;
                     case "files": case "tabs": Split(owner,control.Id=="files"); break;
                     case "exportSheets":
@@ -85,6 +105,15 @@ namespace Chage {
                         var index=Operations.BuildIndex(wb,returns,hidden>0);
                         MessageBox.Show(owner,"目录「"+index.Name+"」已放在最前面。"+(returns?"各表首行已添加返回目录链接。":"点击表名即可跳转。")+"\n保存当前工作簿后生效。","工作表导航");
                         break;
+                }
+            }catch(BatchNameErrors ex){
+                using (var form = new Form {Text="请先修正以下名称 · 本次创建 0 项",StartPosition=FormStartPosition.CenterParent,
+                    ClientSize=new Size(620,310),MinimizeBox=false,ShowInTaskbar=false}) {
+                    var details = new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,
+                        Dock=DockStyle.Fill,Text=ex.Message,Font=new Font("Microsoft YaHei UI",10)};
+                    var close = new Button {Text="关闭，返回修改",Dock=DockStyle.Bottom,Height=36,DialogResult=DialogResult.OK};
+                    form.Controls.Add(details);form.Controls.Add(close);form.CancelButton=close;form.AcceptButton=close;
+                    form.ShowDialog(owner);
                 }
             }catch(Exception ex){MessageBox.Show(owner,ex.Message,"查哥工具箱",MessageBoxButtons.OK,MessageBoxIcon.Information);}
         }

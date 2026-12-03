@@ -19,7 +19,7 @@ internal static class VerifySheetTools {
         var xml = new XmlDocument();
         xml.LoadXml(new Ribbon().GetCustomUI(""));
         var buttons = xml.SelectNodes("//*[local-name()='button']");
-        Check(buttons.Count == 8, "eight ribbon buttons");
+        Check(buttons.Count == 11, "eleven ribbon buttons");
         foreach (XmlElement b in buttons)
             foreach (int size in new[]{16,32})
                 using (var image = asm.GetManifestResourceStream(b.GetAttribute("id") + "-" + size + ".png"))
