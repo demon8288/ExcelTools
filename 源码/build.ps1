@@ -22,14 +22,14 @@ $cards=foreach($name in 'official.png','contact.jpg','group.jpg'){
     '/resource:'+$card.FullName+',about.'+$name
 }
 New-Item -ItemType Directory -Force '构建','发布' | Out-Null
-& $csc /nologo /utf8output /codepage:65001 /target:library /optimize+ /out:构建\ChageToolbox.dll "/link:$excel" "/link:$office" "/link:$ext" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /resource:源码\ribbon.xml,ribbon.xml @icons @cards 源码\Data.cs 源码\MultiBook.cs 源码\SheetTools.cs 源码\BatchNames.cs 源码\ViewTools.cs 源码\Spotlight.cs 源码\Ribbon.cs
+& $csc /nologo /utf8output /codepage:65001 /target:library /optimize+ /out:构建\ChageToolbox.dll "/link:$excel" "/link:$office" "/link:$ext" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:Microsoft.CSharp.dll /resource:源码\ribbon.xml,ribbon.xml @icons @cards 源码\Data.cs 源码\MultiBook.cs 源码\SheetTools.cs 源码\BatchNames.cs 源码\ViewTools.cs 源码\Spotlight.cs 源码\Version.cs 源码\Updates.cs 源码\Ribbon.cs
 if($LASTEXITCODE){throw 'Add-in build failed'}
-& $csc /nologo /utf8output /codepage:65001 /target:exe /optimize+ /out:构建\Verify.exe "/link:$excel" "/link:$office" "/link:$ext" /r:构建\ChageToolbox.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll 源码\Verify.cs 源码\VerifyBatch.cs 源码\VerifySheetTools.cs 源码\VerifyNames.cs 源码\VerifyView.cs
+& $csc /nologo /utf8output /codepage:65001 /target:exe /optimize+ /out:构建\Verify.exe "/link:$excel" "/link:$office" "/link:$ext" /r:构建\ChageToolbox.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll 源码\Verify.cs 源码\VerifyBatch.cs 源码\VerifySheetTools.cs 源码\VerifyNames.cs 源码\VerifyView.cs 源码\VerifyUpdates.cs
 if($LASTEXITCODE){throw 'Verification executable build failed'}
 if(Test-Path '源码\msi.py'){
     python '源码\msi.py'
     if($LASTEXITCODE){throw 'Package build failed'}
-    & $csc /nologo /utf8output /codepage:65001 /target:winexe /platform:anycpu /optimize+ /out:发布\查哥工具箱安装程序.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /resource:构建\x64.msi,x64.msi /resource:构建\x86.msi,x86.msi 源码\Setup.cs
+    & $csc /nologo /utf8output /codepage:65001 /target:winexe /platform:anycpu /optimize+ /out:发布\查哥工具箱安装程序.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /resource:构建\x64.msi,x64.msi /resource:构建\x86.msi,x86.msi 源码\Version.cs 构建\msi-x64\ProductCodes.g.cs 源码\Setup.cs
     if($LASTEXITCODE){throw 'Installer build failed'}
 }
 

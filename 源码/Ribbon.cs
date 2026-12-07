@@ -11,7 +11,6 @@ using Office=Microsoft.Office.Core;
 using Excel=Microsoft.Office.Interop.Excel;
 
 [assembly:AssemblyVersion("1.0.0.0")]
-[assembly:AssemblyFileVersion("1.5.0.0")]
 [assembly:AssemblyTitle("查哥工具箱")]
 [assembly:System.Runtime.CompilerServices.InternalsVisibleTo("Verify")]
 [assembly:ComVisible(false)]
@@ -20,6 +19,9 @@ namespace Chage {
     public interface IButtons {
         [DispId(1)] object Icon(Office.IRibbonControl control);
         [DispId(2)] void Click(Office.IRibbonControl control);
+        [DispId(3)] void RibbonLoaded(Office.IRibbonUI ribbon);
+        [DispId(4)] string VersionLabel(Office.IRibbonControl control);
+        [DispId(5)] string UpdateLabel(Office.IRibbonControl control);
     }
 
     internal sealed class Picture : AxHost {
@@ -35,12 +37,36 @@ namespace Chage {
     public sealed class Ribbon : IDTExtensibility2, Office.IRibbonExtensibility, IButtons {
         Excel.Application app;
         Spotlight spotlight;
+        Office.IRibbonUI ribbonUI;
+        UpdateChecks updates;
         readonly Dictionary<string,object> images=new Dictionary<string,object>();
-        public void OnConnection(object application,ext_ConnectMode mode,object addin,ref Array custom){app=(Excel.Application)application;spotlight=new Spotlight(app);}
-        public void OnDisconnection(ext_DisconnectMode mode,ref Array custom){CloseSpotlight();images.Clear();app=null;}
+        public void OnConnection(object application,ext_ConnectMode mode,object addin,ref Array custom){
+            app=(Excel.Application)application;
+            spotlight=new Spotlight(app);
+            updates=new UpdateChecks(ReadyForUpdate, ToolboxRelease.Fetch,
+                (manual, release) => UpdateChecks.Show(new WindowHandle(app.Hwnd), release), RefreshUpdateLabel);
+        }
+        public void OnDisconnection(ext_DisconnectMode mode,ref Array custom){CloseUpdates();CloseSpotlight();images.Clear();app=null;}
         public void OnAddInsUpdate(ref Array custom){}
         public void OnStartupComplete(ref Array custom){}
-        public void OnBeginShutdown(ref Array custom){CloseSpotlight();}
+        public void OnBeginShutdown(ref Array custom){CloseUpdates();CloseSpotlight();}
+        bool ReadyForUpdate() {
+            try { return app != null && app.Visible && app.Interactive && app.Ready; }
+            catch (COMException) { return false; }
+        }
+        void RefreshUpdateLabel() {
+            try { if (ribbonUI != null) ribbonUI.InvalidateControl("checkUpdates"); }
+            catch (COMException) { } // Excel may already be closing its ribbon.
+        }
+        void CloseUpdates() {
+            if (updates != null) { updates.Dispose(); updates = null; }
+            ribbonUI = null;
+        }
+        public void RibbonLoaded(Office.IRibbonUI ribbon) { ribbonUI = ribbon; }
+        public string VersionLabel(Office.IRibbonControl control) { return "版本 v" + ToolboxVersion.Number; }
+        public string UpdateLabel(Office.IRibbonControl control) {
+            return updates != null && updates.Manual ? "正在检查…" : "检查更新";
+        }
         void CloseSpotlight() { if(spotlight!=null){spotlight.Dispose();spotlight=null;} }
         public string GetCustomUI(string ribbonID) {
             using(var reader=new StreamReader(typeof(Ribbon).Assembly.GetManifestResourceStream("ribbon.xml")))return reader.ReadToEnd();
@@ -54,6 +80,7 @@ namespace Chage {
             var owner=new WindowHandle(app.Hwnd);
             try {
                 switch (control.Id) {
+                    case "checkUpdates": updates.CheckNow(); return;
                     case "officialAccount": ShowQr(owner,"关注公众号","official.png"); return;
                     case "contactChage": ShowQr(owner,"联系查哥","contact.jpg"); return;
                     case "qqGroup": ShowQr(owner,"加入QQ群","group.jpg"); return;

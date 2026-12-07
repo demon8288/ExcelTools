@@ -33,7 +33,13 @@ def icon(kind, size):
         ImageDraw.Draw(mask).ellipse((0, 0, avatar.width-1, avatar.height-1), fill=255)
         avatar.putalpha(mask)
         return avatar.resize((size, size), Image.Resampling.LANCZOS)
-    if kind == 'merge':
+    if kind == 'checkUpdates':
+        k = size / 32
+        draw.arc(pts([(4*k, 4*k), (28*k, 28*k)]), 40, 325, fill=GREEN, width=round(3*k*scale))
+        poly([(28*k, 4*k), (28*k, 13*k), (20*k, 12*k)], GREEN)
+        line([(16*k, 10*k), (16*k, 22*k)], INK, 2.8*k)
+        line([(11*k, 17*k), (16*k, 22*k), (21*k, 17*k)], INK, 2.8*k)
+    elif kind == 'merge':
         if small:
             for x,d in [(2,1),(14,-1)]:
                 line([(x,1),(x+3*d,4)],GREEN,1.5)
@@ -167,6 +173,7 @@ names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作�
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
 names += [('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
 names += [('officialAccount','关注公众号'),('contactChage','联系查哥'),('qqGroup','加入QQ群'),('chageHome','查哥主页')]
+names += [('checkUpdates','检查更新')]
 for key,_ in names:
     for size in (16,32):
         icon(key,size).save(OUT/f'{key}-{size}.png')

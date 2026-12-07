@@ -8,8 +8,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
-[assembly:AssemblyVersion("1.5.0.0")]
-[assembly:AssemblyFileVersion("1.5.0.0")]
+[assembly:AssemblyVersion(Chage.ToolboxVersion.FileNumber)]
 [assembly:AssemblyTitle("查哥工具箱安装程序")]
 [assembly:AssemblyProduct("查哥工具箱")]
 namespace ChageSetup {
@@ -22,7 +21,7 @@ namespace ChageSetup {
             Text="查哥工具箱安装程序";Font=new Font("Microsoft YaHei UI",10);
             ClientSize=new Size(480,244);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;
-            var heading=new Label{Text="查哥工具箱 1.5.0",Font=new Font(Font.FontFamily,19,FontStyle.Bold),ForeColor=Color.FromArgb(25,106,75),AutoSize=true,Location=new Point(22,16)};
+            var heading=new Label{Text="查哥工具箱 "+Chage.ToolboxVersion.Number,Font=new Font(Font.FontFamily,19,FontStyle.Bold),ForeColor=Color.FromArgb(25,106,75),AutoSize=true,Location=new Point(22,16)};
             var features=new Label{Text="合并与拆分　·　工作表导航　·　文件清单与批量创建",AutoSize=true,Location=new Point(24,66)};
             status.SetBounds(24,108,430,76);
             status.Text="请先保存并关闭 Excel。本程序会为当前 Windows 用户安装工具箱。";
@@ -81,7 +80,7 @@ namespace ChageSetup {
             try {
                 using(var payload=Assembly.GetExecutingAssembly().GetManifestResourceStream(arch+".msi"))
                 using(var file=new FileStream(package,FileMode.CreateNew,FileAccess.Write,FileShare.None))payload.CopyTo(file);
-                string code=arch=="x64"?"{2B13FE98-BAA8-5BD5-B89E-2E7E40B22806}":"{819B2CE2-5057-5719-9425-B6A2BDC141AD}";
+                string code=arch=="x64"?ProductCodes.X64:ProductCodes.X86;
                 string args="/i \""+package+"\" /qn /norestart /L*v \""+log+"\"";
                 if(MsiQueryProductState(code)==5)args+=" REINSTALL=ALL REINSTALLMODE=amus";
                 var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),args){UseShellExecute=false,CreateNoWindow=true};

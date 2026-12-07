@@ -19,8 +19,8 @@ internal static class VerifySheetTools {
         var xml = new XmlDocument();
         xml.LoadXml(new Ribbon().GetCustomUI(""));
         var buttons = xml.SelectNodes("//*[local-name()='button' and @getImage='Icon']");
-        Check(buttons.Count == 17 && xml.SelectSingleNode("//*[local-name()='menu']/*[@id='spotColor' and @onAction='Click']")!=null,
-            "seventeen ribbon commands plus spotlight color menu");
+        Check(buttons.Count == 18 && xml.SelectSingleNode("//*[local-name()='menu']/*[@id='spotColor' and @onAction='Click']")!=null,
+            "eighteen ribbon commands plus spotlight color menu");
         Check(xml.SelectSingleNode("//*[@id='unlockSheet']") == null &&
             !asm.GetManifestResourceNames().Any(name => name.StartsWith("unlockSheet-", StringComparison.Ordinal)),
             "retired worksheet protection command and icons absent");

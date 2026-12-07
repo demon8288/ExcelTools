@@ -1,8 +1,11 @@
-﻿param([string]$PreviousPackage,[switch]$UpgradeInPlace,[switch]$VerifyInstalled,[string]$FixturePath,[switch]$OpenHomepage)
+﻿param([string]$PreviousPackage,[switch]$UpgradeInPlace,[switch]$VerifyInstalled,[string]$FixturePath,[switch]$OpenHomepage,[switch]$UpdatesOnly)
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
-if(!$FixturePath){$FixturePath=Join-Path $project '发布\培训记录练习.xlsx'}
-$FixturePath=(Resolve-Path -LiteralPath $FixturePath -ErrorAction Stop).Path
+if($UpdatesOnly){$VerifyInstalled=$true}
+else{
+    if(!$FixturePath){$FixturePath=Join-Path $project '发布\培训记录练习.xlsx'}
+    $FixturePath=(Resolve-Path -LiteralPath $FixturePath -ErrorAction Stop).Path
+}
 $setup=Join-Path $project '发布\查哥工具箱安装程序.exe'
 $resultDir=Join-Path $project '构建'
 $addinKey='HKCU:\Software\Microsoft\Office\Excel\Addins\Chage.ExcelToolbox'
@@ -167,7 +170,7 @@ function CheckExcel($showRibbon){
     $book=$null
     try {
         $app.DisplayAlerts=$false
-        $book=$app.Workbooks.Open($FixturePath,0,$true)
+        if($UpdatesOnly){$book=$app.Workbooks.Add()}else{$book=$app.Workbooks.Open($FixturePath,0,$true)}
         $plugin=$app.COMAddIns.Item('Chage.ExcelToolbox')
         if(!$plugin.Connect){throw 'Excel listed but did not connect the add-in.'}
         Write-Output 'OK Excel COM add-in connected.'
@@ -182,9 +185,29 @@ function CheckExcel($showRibbon){
             try{$tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()}
             catch{$tab.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
             Start-Sleep -Milliseconds 450
-            if(!(Named $root '当前簿选表合并')){
+            $anchor=if($UpdatesOnly){'检查更新'}else{'当前簿选表合并'}
+            if(!(Named $root $anchor)){
                 $rect=$tab.Current.BoundingRectangle
                 [RibbonMouse]::Click([int]($rect.Left+$rect.Width/2),[int]($rect.Top+$rect.Height/2),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
+            }
+            if($UpdatesOnly){
+                $version=([version](Get-Item $installedDll).VersionInfo.FileVersion).ToString(3)
+                $null=WaitNamed $root ("版本 v"+$version)
+                $button=WaitNamed $root '检查更新'
+                $bounds=$button.Current.BoundingRectangle
+                [RibbonMouse]::Click([int]($bounds.Left+$bounds.Width/2),[int]($bounds.Top+16),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
+                $notice=WaitNamed $auto::RootElement '查哥工具箱 · 检查更新' 25
+                if($notice.Current.ProcessId -ne $root.Current.ProcessId){throw 'Unexpected update dialog owner'}
+                try{
+                    $text=($notice.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name}) -join ' '
+                    if($text -notlike ("*当前版本 v"+$version+"*") -or ($text -notlike '*最新正式版 v*' -and $text -notlike '*发现新版 v*')){throw ("No online version result: "+$text)}
+                    Write-Output ("OK installed Excel update dialog: "+$text)
+                }finally{
+                    $dismiss=[UiButton]::GetDlgItem([IntPtr]$notice.Current.NativeWindowHandle,7)
+                    if(!$dismiss.ToInt64()){$dismiss=[UiButton]::GetDlgItem([IntPtr]$notice.Current.NativeWindowHandle,1)}
+                    [void][UiButton]::PostMessage($dismiss,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+                }
+                return
             }
             foreach($name in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿','逐表另存工作簿','生成工作表目录','添加返回目录链接','提取文件名','按名称建工作簿','按名称建工作表','取消隐藏所有工作表','聚光灯','关注公众号','联系查哥','加入QQ群','查哥主页')){
                 $b=WaitNamed $root $name
@@ -224,17 +247,21 @@ try {
     }
     if(!$VerifyInstalled){RunSetup}
     if(!(Test-Path $installedDll)){throw 'Installed DLL missing.'}
-    if((Get-Item $installedDll).VersionInfo.FileVersion -ne '1.5.0.0'){throw 'Incorrect installed version.'}
+    if((Get-Item $installedDll).VersionInfo.FileVersion -ne (Get-Item $setup).VersionInfo.FileVersion){throw 'Incorrect installed version.'}
     Write-Output 'OK installed file version.'
     if(!$UpgradeInPlace -and !$VerifyInstalled){RunSetup;Write-Output "OK reinstalled from EXE."}
     CheckExcel $true
+    if($UpdatesOnly){return}
     for($i=0;$i -lt 20 -and (Get-Process EXCEL -ErrorAction SilentlyContinue);$i++){Start-Sleep -Milliseconds 300}
     [GC]::Collect();[GC]::WaitForPendingFinalizers()
     CheckExcel $false
 }finally{
     if(!$UpgradeInPlace -and !$VerifyInstalled -and (Test-Path $addinKey)){
-        $product=if([Environment]::Is64BitOperatingSystem -and (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\excel.exe') -and ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue).Platform -eq 'x64')){'{2B13FE98-BAA8-5BD5-B89E-2E7E40B22806}'}else{'{819B2CE2-5057-5719-9425-B6A2BDC141AD}'}
-        if($PreviousPackage -and (Get-Item $installedDll).VersionInfo.FileVersion -eq '1.0.0.0'){$product='"'+$previous+'"'}
+        $msiService=New-Object -ComObject WindowsInstaller.Installer
+        $targetVersion=([version](Get-Item $installedDll).VersionInfo.FileVersion).ToString(3)
+        $products=@($msiService.RelatedProducts('{414097D5-056C-4FA7-B253-2ECC1AD24C49}') | Where-Object {$msiService.ProductInfo($_,'VersionString') -eq $targetVersion})
+        if($products.Count -ne 1){throw 'Could not identify the installed test package.'}
+        $product=$products[0]
         $msi=Start-Process msiexec.exe -ArgumentList @('/x',$product,'/qn','/norestart') -WindowStyle Hidden -Wait -PassThru
         if($msi.ExitCode -ne 0){throw "Uninstall failed $($msi.ExitCode)"}
         if((Test-Path $installedDll) -or (Test-Path $addinKey)){throw 'Product still present after uninstall.'}

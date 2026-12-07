@@ -29,7 +29,11 @@ save_summary=api('MsiSummaryInfoPersist',[U])
 commit=api('MsiDatabaseCommit',[U])
 close=api('MsiCloseHandle',[U])
 
-VERSION='1.5.0'
+# Package the version of the actual DLL, including when this script is run directly.
+VERSION=subprocess.check_output([
+    'powershell.exe','-NoProfile','-Command',
+    "([version](Get-Item -LiteralPath 'ChageToolbox.dll').VersionInfo.FileVersion).ToString(3)"
+], cwd=BUILD, text=True).strip()
 UPGRADE='{414097D5-056C-4FA7-B253-2ECC1AD24C49}'
 CLASS='{BF695240-0AD2-4D00-BBF5-8E43778FFA6B}'
 PROGID='Chage.ExcelToolbox'
@@ -89,4 +93,11 @@ def make(arch):
     os.replace(path,BUILD/(arch+'.msi'))
     print(arch,guid(arch+VERSION),size)
 for architecture in ['x86','x64']:make(architecture)
+
+# Setup uses the same product identifiers that were written to the two MSI packages.
+(BUILD/'msi-x64'/'ProductCodes.g.cs').write_text(
+    'namespace ChageSetup { internal static class ProductCodes {\n'
+    + ''.join('    internal const string '+arch.upper()+' = "'+guid(arch+VERSION)+'";\n'
+              for arch in ('x86','x64'))
+    + '} }\n', encoding='ascii')
 

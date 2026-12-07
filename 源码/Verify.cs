@@ -9,6 +9,10 @@ class Verify {
     [STAThread] static int Main(string[] args){
         X.Application app=null; X.Workbook source=null, merged=null, tabs=null;
         try{
+            if (args.Length == 1 && (args[0] == "--updates" || args[0] == "--updates-live")) {
+                VerifyUpdates.Run(args[0] == "--updates-live");
+                return 0;
+            }
             app=new X.Application();app.DisplayAlerts=false;
             if (args.Length==2 && args[0]=="--view") { VerifyView.Run(app,Path.GetFullPath(args[1])); return 0; }
             source=app.Workbooks.Open(Path.GetFullPath(args[0]),ReadOnly:true);
