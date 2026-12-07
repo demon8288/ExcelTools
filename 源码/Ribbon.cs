@@ -11,7 +11,7 @@ using Office=Microsoft.Office.Core;
 using Excel=Microsoft.Office.Interop.Excel;
 
 [assembly:AssemblyVersion("1.0.0.0")]
-[assembly:AssemblyFileVersion("1.4.0.0")]
+[assembly:AssemblyFileVersion("1.5.0.0")]
 [assembly:AssemblyTitle("查哥工具箱")]
 [assembly:System.Runtime.CompilerServices.InternalsVisibleTo("Verify")]
 [assembly:ComVisible(false)]
@@ -53,6 +53,14 @@ namespace Chage {
         public void Click(Office.IRibbonControl control) {
             var owner=new WindowHandle(app.Hwnd);
             try {
+                switch (control.Id) {
+                    case "officialAccount": ShowQr(owner,"关注公众号","official.png"); return;
+                    case "contactChage": ShowQr(owner,"联系查哥","contact.jpg"); return;
+                    case "qqGroup": ShowQr(owner,"加入QQ群","group.jpg"); return;
+                    case "chageHome":
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.claioffice.com/") { UseShellExecute=true });
+                        return;
+                }
                 if (control.Id == "listFiles") {
                     using (var picker = new FolderBrowserDialog {Description="选择要列出文件的文件夹，仅提取本层文件。",ShowNewFolderButton=false}) {
                         if (picker.ShowDialog(owner) == DialogResult.OK) Operations.ListFileNames(app,picker.SelectedPath);
@@ -80,9 +88,6 @@ namespace Chage {
                     case "showSheets":
                         int revealed=Operations.RevealSheets(wb);
                         MessageBox.Show(owner,revealed==0?"当前工作簿的所有工作表都已显示。":"已显示 "+revealed+" 张工作表。请按需保存当前工作簿。","取消隐藏所有工作表");
-                        break;
-                    case "unlockSheet":
-                        RemoveProtection(owner,app.ActiveSheet as Excel.Worksheet);
                         break;
                     case "spotlight":
                         spotlight.SetEnabled(!spotlight.Enabled);
@@ -138,29 +143,24 @@ namespace Chage {
                 }
             }catch(Exception ex){MessageBox.Show(owner,ex.Message,"查哥工具箱",MessageBoxButtons.OK,MessageBoxIcon.Information);}
         }
-        static void RemoveProtection(IWin32Window owner, Excel.Worksheet sheet) {
-            if (sheet==null || sheet.Type!=Excel.XlSheetType.xlWorksheet) throw new InvalidOperationException("请先切换到要解除保护的工作表。");
-            if (!Operations.SheetIsProtected(sheet)) { MessageBox.Show(owner,"当前工作表已经可以编辑。","解除工作表保护"); return; }
-            if (!Operations.UnprotectSheet(sheet,"")) {
-                using (var form=new Form {Text="解除工作表保护",StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,
-                    FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,ClientSize=new Size(420,132)}) {
-                    var label=new Label {Text="请输入工作表「"+sheet.Name+"」的现有密码",AutoSize=false};
-                    label.SetBounds(14,12,390,24);
-                    var password=new TextBox {UseSystemPasswordChar=true};
-                    password.SetBounds(14,41,390,26);
-                    var ok=new Button {Text="解除保护",DialogResult=DialogResult.OK}; ok.SetBounds(220,87,88,30);
-                    var cancel=new Button {Text="取消",DialogResult=DialogResult.Cancel}; cancel.SetBounds(316,87,88,30);
-                    form.Controls.AddRange(new Control[]{label,password,ok,cancel});
-                    form.AcceptButton=ok; form.CancelButton=cancel; form.ActiveControl=password;
-                    do {
-                        if (form.ShowDialog(owner)!=DialogResult.OK) return;
-                        if (Operations.UnprotectSheet(sheet,password.Text)) break;
-                        label.Text="密码未通过，请重新输入。";
-                        form.ActiveControl=password; password.SelectAll();
-                    } while (true);
-                }
+        static void ShowQr(IWin32Window owner, string title, string file) {
+            using (var stream = typeof(Ribbon).Assembly.GetManifestResourceStream("about." + file))
+            using (var image = Image.FromStream(stream))
+            using (var dialog = new Form {
+                Text = title + " · 查哥工具箱", StartPosition = FormStartPosition.CenterParent,
+                ShowInTaskbar = false, MinimizeBox = false, ShowIcon = false, KeyPreview = true,
+                AutoScaleMode = AutoScaleMode.None, BackColor = Color.White
+            }) {
+                var screen = Screen.FromHandle(owner.Handle).WorkingArea;
+                double scale = Math.Min(1.0, Math.Min(screen.Width * 0.85 / image.Width, screen.Height * 0.80 / image.Height));
+                dialog.ClientSize = new Size((int)(image.Width * scale), (int)(image.Height * scale));
+                dialog.Controls.Add(new PictureBox {
+                    Image = image, Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
+                    AccessibleName = title + "二维码", AccessibleRole = AccessibleRole.Graphic
+                });
+                dialog.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Escape) dialog.Close(); };
+                dialog.ShowDialog(owner);
             }
-            MessageBox.Show(owner,"已解除工作表「"+sheet.Name+"」的保护。保存工作簿后生效。","解除工作表保护");
         }
         void Merge(IWin32Window owner,Excel.Workbook wb) {
             using(var dialog=new MergeForm(wb)) {

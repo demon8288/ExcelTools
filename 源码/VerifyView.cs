@@ -37,6 +37,7 @@ internal static class VerifyView {
             sheet.Name="名单";
             var second=(X.Worksheet)book.Worksheets.Add(After:sheet);
             var third=(X.Worksheet)book.Worksheets.Add(After:second);
+            second.Protect("other");
             second.Visible=X.XlSheetVisibility.xlSheetHidden;
             third.Visible=X.XlSheetVisibility.xlSheetVeryHidden;
             book.Protect("structure",Structure:true);
@@ -46,12 +47,6 @@ internal static class VerifyView {
             book.Unprotect("structure");
             Check(Operations.RevealSheets(book)==2 && third.Visible==X.XlSheetVisibility.xlSheetVisible &&
                 second.Visible==X.XlSheetVisibility.xlSheetVisible && Operations.RevealSheets(book)==0,"reveal hidden and very hidden, repeat safely");
-            sheet.Protect("native-sheet-test"); second.Protect("other"); third.Protect();
-            Check(!Operations.UnprotectSheet(sheet,"") && !Operations.UnprotectSheet(sheet,"incorrect") &&
-                Operations.SheetIsProtected(sheet),"incorrect and blank passwords preserve protection");
-            Check(Operations.UnprotectSheet(sheet,"native-sheet-test") && !Operations.SheetIsProtected(sheet) &&
-                Operations.SheetIsProtected(second),"correct password unprotects only target");
-            Check(Operations.UnprotectSheet(third,"") && Operations.UnprotectSheet(third,""),"passwordless and already editable sheets");
             ((X._Worksheet)sheet).Activate();
             sheet.Range["G4"].Interior.Color=ColorTranslator.ToOle(Color.LightBlue);
             sheet.Range["G4"].FormatConditions.Add(X.XlFormatConditionType.xlExpression,Formula1:"=FALSE");
@@ -100,7 +95,7 @@ internal static class VerifyView {
             book.Close(false);
             book=app.Workbooks.Open(path,UpdateLinks:0);
             sheet=(X.Worksheet)book.Worksheets[1];
-            Check(!Operations.SheetIsProtected(sheet) && Operations.SheetIsProtected((X.Worksheet)book.Worksheets[2]) &&
+            Check(!sheet.ProtectContents && ((X.Worksheet)book.Worksheets[2]).ProtectContents &&
                 Operations.HiddenCount(book)==0 && Convert.ToInt32(sheet.Range["G4"].Interior.Color)==ColorTranslator.ToOle(Color.LightBlue) &&
                 sheet.Range["G4"].FormatConditions.Count==1 && sheet.Shapes.Count==0,"saved and reopened protection, visibility, fills and formatting");
         } finally { book.Close(false); app.Visible=visible; }

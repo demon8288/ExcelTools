@@ -26,6 +26,13 @@ def icon(kind, size):
         draw.rounded_rectangle(pts([(x,y),(r,b)]), radius=round(rad*scale),
                                fill=fill, outline=edge,width=round(w*scale))
     small = size == 16
+    if kind == 'chageHome':
+        with Image.open(ROOT / '素材' / '关于查哥' / 'portrait.png') as portrait:
+            avatar = portrait.convert('RGBA')
+        mask = Image.new('L', avatar.size)
+        ImageDraw.Draw(mask).ellipse((0, 0, avatar.width-1, avatar.height-1), fill=255)
+        avatar.putalpha(mask)
+        return avatar.resize((size, size), Image.Resampling.LANCZOS)
     if kind == 'merge':
         if small:
             for x,d in [(2,1),(14,-1)]:
@@ -41,6 +48,29 @@ def icon(kind, size):
             box(2,12,30,30,WHITE,INK,2,2)
             for y,w in [(17,22),(21,22),(25,15)]:
                 line([(5,y),(5+w,y)],GREEN if y==17 else INK,1.7)
+    elif kind in ('officialAccount', 'contactChage', 'qqGroup'):
+        # Draw at 32 logical units, with the same outline and green accent as the other groups.
+        k = size / 32
+        def outline(points, fill=WHITE):
+            poly([(x*k, y*k) for x,y in points], fill, INK, 1.8*k)
+        def dot(x, y, radius, fill=GREEN):
+            draw.ellipse(pts([((x-radius)*k,(y-radius)*k),((x+radius)*k,(y+radius)*k)]), fill=fill)
+        if kind == 'officialAccount':
+            outline([(8,17),(13,17),(16,28),(11,28)])
+            outline([(3,11),(12,11),(25,4),(25,24),(12,18),(3,18)], MINT)
+            line([(25*k,4*k),(25*k,24*k)], GREEN, 2.8*k)
+            line([(28*k,12*k),(31*k,10*k)], GREEN, 2*k)
+            line([(28*k,16*k),(31*k,17*k)], GREEN, 2*k)
+        elif kind == 'contactChage':
+            outline([(3,5),(28,5),(28,23),(14,23),(7,29),(7,23),(3,23)], MINT)
+            for x in (9,16,23):
+                dot(x,14,1.7)
+        else:
+            for x in (7,25):
+                dot(x,11,3.2,INK)
+                box((x-5)*k,16*k,(x+5)*k,24*k,MINT,INK,1.6*k,3*k)
+            dot(16,9,5)
+            box(8*k,16*k,24*k,29*k,WHITE,GREEN,2*k,4*k)
     elif kind in ('stack','collect'):
         # Two source files above one destination. Tabs distinguish a collection from a single ledger.
         k=size/32
@@ -59,7 +89,7 @@ def icon(kind, size):
             for y in (21,25):
                 line([(5*k,y*k),(27*k,y*k)],GREEN,max(.8,1.6*k))
     elif kind in ('exportSheets', 'sheetIndex', 'backIndex', 'listFiles', 'nameBooks', 'nameSheets',
-                  'showSheets', 'unlockSheet', 'spotlight'):
+                  'showSheets', 'spotlight'):
         k = size/32
         def stroke(points, color=GREEN, width=2.2):
             line([(x*k, y*k) for x, y in points], color, width*k)
@@ -70,10 +100,6 @@ def icon(kind, size):
             panel(7, 4, 29, 24)
             stroke([(10, 14), (15, 10), (21, 10), (26, 14), (21, 18), (15, 18), (10, 14)])
             box(16*k, 12*k, 20*k, 16*k, GREEN)
-        elif kind == 'unlockSheet':
-            panel(5, 14, 24, 29)
-            stroke([(10, 14), (10, 9), (13, 4), (20, 3), (25, 7)], INK, 3)
-            stroke([(14, 19), (14, 24)], GREEN, 3)
         elif kind == 'spotlight':
             panel(2, 3, 30, 29)
             box(3*k, 12*k, 29*k, 19*k, MINT)
@@ -139,7 +165,8 @@ def icon(kind, size):
 names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
 names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
-names += [('showSheets','取消隐藏所有工作表'),('unlockSheet','解除工作表保护'),('spotlight','聚光灯')]
+names += [('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
+names += [('officialAccount','关注公众号'),('contactChage','联系查哥'),('qqGroup','加入QQ群'),('chageHome','查哥主页')]
 for key,_ in names:
     for size in (16,32):
         icon(key,size).save(OUT/f'{key}-{size}.png')

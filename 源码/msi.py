@@ -29,7 +29,7 @@ save_summary=api('MsiSummaryInfoPersist',[U])
 commit=api('MsiDatabaseCommit',[U])
 close=api('MsiCloseHandle',[U])
 
-VERSION='1.4.0'
+VERSION='1.5.0'
 UPGRADE='{414097D5-056C-4FA7-B253-2ECC1AD24C49}'
 CLASS='{BF695240-0AD2-4D00-BBF5-8E43778FFA6B}'
 PROGID='Chage.ExcelToolbox'

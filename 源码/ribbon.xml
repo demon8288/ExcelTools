@@ -21,11 +21,16 @@
     </group>
     <group id="chageSheetView" label="工作表与视图">
       <button id="showSheets" size="large" label="取消隐藏所有工作表" getImage="Icon" onAction="Click" screentip="显示当前簿所有工作表" supertip="一次显示普通隐藏和深度隐藏的工作表，并报告显示张数。"/>
-      <button id="unlockSheet" size="large" label="解除工作表保护" getImage="Icon" onAction="Click" screentip="移除当前工作表的保护" supertip="已设置密码时输入现有密码，未设置密码时直接解除。保存工作簿后生效。"/>
       <splitButton id="spotOptions" size="large">
         <button id="spotlight" label="聚光灯" getImage="Icon" onAction="Click" screentip="打开或关闭聚光灯" supertip="随当前单元格高亮所在行和列。点下拉箭头可以自定义颜色。"/>
         <menu id="spotMenu"><button id="spotColor" label="自定义聚光灯颜色…" onAction="Click"/></menu>
       </splitButton>
+    </group>
+    <group id="chageAbout" label="关于查哥">
+      <button id="officialAccount" size="large" label="关注公众号" getImage="Icon" onAction="Click" screentip="关注查查成长营" supertip="显示公众号二维码，用微信扫一扫关注。"/>
+      <button id="contactChage" size="large" label="联系查哥" getImage="Icon" onAction="Click" screentip="联系查哥" supertip="显示查哥的微信二维码。"/>
+      <button id="qqGroup" size="large" label="加入QQ群" getImage="Icon" onAction="Click" screentip="加入QQ群" supertip="显示群二维码，用手机 QQ 扫一扫加入群聊。"/>
+      <button id="chageHome" size="large" label="查哥主页" getImage="Icon" onAction="Click" screentip="打开查哥主页" supertip="用默认浏览器打开 www.claioffice.com。"/>
     </group>
   </tab></tabs></ribbon>
 </customUI>

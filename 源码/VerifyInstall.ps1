@@ -1,6 +1,8 @@
-﻿param([string]$PreviousPackage,[switch]$UpgradeInPlace,[switch]$VerifyInstalled)
+﻿param([string]$PreviousPackage,[switch]$UpgradeInPlace,[switch]$VerifyInstalled,[string]$FixturePath,[switch]$OpenHomepage)
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
+if(!$FixturePath){$FixturePath=Join-Path $project '发布\培训记录练习.xlsx'}
+$FixturePath=(Resolve-Path -LiteralPath $FixturePath -ErrorAction Stop).Path
 $setup=Join-Path $project '发布\查哥工具箱安装程序.exe'
 $resultDir=Join-Path $project '构建'
 $addinKey='HKCU:\Software\Microsoft\Office\Excel\Addins\Chage.ExcelToolbox'
@@ -49,6 +51,69 @@ public static class RibbonMouse {
     [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hwnd,ref Point p);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int Left,Top,Right,Bottom; }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string className,string title);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd,out NativeRect rect);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
+
+    // Capture the Excel client itself, even if another window overlaps the desktop.
+    static Bitmap CaptureClient(IntPtr hwnd){
+        NativeRect rect;
+        if(!GetClientRect(hwnd,out rect))throw new InvalidOperationException("Window client unavailable");
+        var image=new Bitmap(rect.Right,rect.Bottom);
+        try{
+            using(var g=Graphics.FromImage(image)){
+                var dc=g.GetHdc();
+                try{if(!PrintWindow(hwnd,dc,3))throw new InvalidOperationException("Window capture failed");}
+                finally{g.ReleaseHdc(dc);}
+            }
+            return image;
+        }catch{image.Dispose();throw;}
+    }
+    public static void SaveRibbon(IntPtr hwnd,int x,int y,int width,int height,string file){
+        Point pos=new Point{x=x,y=y};
+        ScreenToClient(hwnd,ref pos);
+        using(var window=CaptureClient(hwnd))
+        using(var crop=window.Clone(new Rectangle(pos.x,pos.y,width,height),window.PixelFormat))
+            crop.Save(file,System.Drawing.Imaging.ImageFormat.Png);
+    }
+    static Bitmap Thumbnail(Image image,int width,int height){
+        var result=new Bitmap(width,height);
+        using(var g=Graphics.FromImage(result)){
+            g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.DrawImage(image,new Rectangle(0,0,width,height));
+        }
+        return result;
+    }
+    public static void CheckCard(string title,int expectedPid,string file){
+        IntPtr hwnd=FindWindow(null,title);
+        uint pid;
+        GetWindowThreadProcessId(hwnd,out pid);
+        if(hwnd==IntPtr.Zero || pid!=expectedPid)
+            throw new InvalidOperationException("Expected QR dialog was not found: "+title);
+        try {
+            using(var source=new Bitmap(file))
+            using(var actual=CaptureClient(hwnd)){
+                if(Math.Abs((double)source.Width/source.Height-(double)actual.Width/actual.Height)>0.01)
+                    throw new InvalidOperationException("QR image aspect ratio changed: "+title);
+                // Compare averaged pixels so a one-pixel rounding difference at a QR edge is harmless.
+                int h=96*source.Height/source.Width;
+                using(var expected=Thumbnail(source,96,h))
+                using(var observed=Thumbnail(actual,96,h)){
+                    int matched=0,total=0;
+                    for(int y=1;y<h-1;y++)for(int x=1;x<95;x++){
+                        var reference=expected.GetPixel(x,y);
+                        if(Math.Min(reference.R,Math.Min(reference.G,reference.B))>200)continue;
+                        var pixel=observed.GetPixel(x,y);
+                        if(Math.Abs(pixel.R-reference.R)+Math.Abs(pixel.G-reference.G)+Math.Abs(pixel.B-reference.B)<90)matched++;
+                        total++;
+                    }
+                    if(total<100 || matched<0.90*total)
+                        throw new InvalidOperationException("QR image mismatch: "+title+" ("+matched+"/"+total+")");
+                }
+            }
+        } finally {PostMessage(hwnd,0x10,IntPtr.Zero,IntPtr.Zero);}
+    }
     public static void Click(int x,int y,int expectedPid,IntPtr root){
         IntPtr hwnd=root;Point point;uint pid;
         while(true){
@@ -87,7 +152,13 @@ function CheckButton($root,$name){
     }
     $dialog=WaitNamed $auto::RootElement ($name+' · 查哥工具箱') 12
     if($dialog.Current.ProcessId -ne $root.Current.ProcessId){throw 'Unexpected dialog owner'}
-    $cancel=WaitNamed $dialog '取消';Press $cancel
+    if($name -in @('关注公众号','联系查哥','加入QQ群')){
+        $files=@{'关注公众号'='official.png';'联系查哥'='contact.jpg';'加入QQ群'='group.jpg'}
+        $cardFile=Join-Path (Join-Path $project '素材/关于查哥') $files[$name]
+        [RibbonMouse]::CheckCard(($name+' · 查哥工具箱'),$root.Current.ProcessId,$cardFile)
+    }else{
+        $cancel=WaitNamed $dialog '取消';Press $cancel
+    }
     Start-Sleep -Milliseconds 450
     Write-Output ('OK clicked '+$name+' and verified its dialog.')
 }
@@ -96,7 +167,7 @@ function CheckExcel($showRibbon){
     $book=$null
     try {
         $app.DisplayAlerts=$false
-        $book=$app.Workbooks.Open((Join-Path $project '发布\培训记录练习.xlsx'),0,$true)
+        $book=$app.Workbooks.Open($FixturePath,0,$true)
         $plugin=$app.COMAddIns.Item('Chage.ExcelToolbox')
         if(!$plugin.Connect){throw 'Excel listed but did not connect the add-in.'}
         Write-Output 'OK Excel COM add-in connected.'
@@ -115,18 +186,24 @@ function CheckExcel($showRibbon){
                 $rect=$tab.Current.BoundingRectangle
                 [RibbonMouse]::Click([int]($rect.Left+$rect.Width/2),[int]($rect.Top+$rect.Height/2),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
             }
-            foreach($name in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿','逐表另存工作簿','生成工作表目录','添加返回目录链接','提取文件名','按名称建工作簿','按名称建工作表','取消隐藏所有工作表','解除工作表保护','聚光灯')){
+            foreach($name in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿','逐表另存工作簿','生成工作表目录','添加返回目录链接','提取文件名','按名称建工作簿','按名称建工作表','取消隐藏所有工作表','聚光灯','关注公众号','联系查哥','加入QQ群','查哥主页')){
                 $b=WaitNamed $root $name
                 Write-Output ("OK ribbon "+$b.Current.Name+" "+$b.Current.BoundingRectangle)
             }
-            $first=Named $root '当前簿选表合并';$last=Named $root '聚光灯'
+            if(Named $root '解除工作表保护'){throw 'Retired worksheet protection button still visible.'}
+            $first=Named $root '当前簿选表合并';$last=Named $root '查哥主页'
             $r1=$first.Current.BoundingRectangle;$r2=$last.Current.BoundingRectangle
             if($r1.Width -gt 0 -and $r2.Width -gt 0){
-                $screen=New-Object Drawing.Bitmap([int]($r2.Right-$r1.Left+8),[int]($r1.Height+8))
-                $graphics=[Drawing.Graphics]::FromImage($screen)
-                try{$graphics.CopyFromScreen([int]$r1.Left-4,[int]$r1.Top-4,0,0,$screen.Size);$screen.Save((Join-Path $resultDir 'Excel功能区实测.png'))}finally{$graphics.Dispose();$screen.Dispose()}
+                [RibbonMouse]::SaveRibbon([IntPtr]$root.Current.NativeWindowHandle,[int]$r1.Left-4,[int]$r1.Top-4,
+                    [int]($r2.Right-$r1.Left+8),[int]($r1.Height+8),(Join-Path $resultDir 'Excel功能区实测.png'))
             }
-            foreach($label in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿')) {CheckButton $root $label}
+            foreach($label in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿','关注公众号','联系查哥','加入QQ群')) {CheckButton $root $label}
+            if($OpenHomepage){
+                $homeBounds=$last.Current.BoundingRectangle
+                [RibbonMouse]::Click([int]($homeBounds.Left+$homeBounds.Width/2),[int]($homeBounds.Top+16),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
+                Start-Sleep -Milliseconds 800
+                Write-Output 'Clicked homepage; verify the URL in the default browser.'
+            }
         }
     }finally{
         if($showRibbon -and $collapsed){$app.CommandBars.ExecuteMso('MinimizeRibbon')}
@@ -147,7 +224,7 @@ try {
     }
     if(!$VerifyInstalled){RunSetup}
     if(!(Test-Path $installedDll)){throw 'Installed DLL missing.'}
-    if((Get-Item $installedDll).VersionInfo.FileVersion -ne '1.4.0.0'){throw 'Incorrect installed version.'}
+    if((Get-Item $installedDll).VersionInfo.FileVersion -ne '1.5.0.0'){throw 'Incorrect installed version.'}
     Write-Output 'OK installed file version.'
     if(!$UpgradeInPlace -and !$VerifyInstalled){RunSetup;Write-Output "OK reinstalled from EXE."}
     CheckExcel $true
@@ -156,7 +233,7 @@ try {
     CheckExcel $false
 }finally{
     if(!$UpgradeInPlace -and !$VerifyInstalled -and (Test-Path $addinKey)){
-        $product=if([Environment]::Is64BitOperatingSystem -and (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\excel.exe') -and ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue).Platform -eq 'x64')){'{FD46D494-9E82-583D-8049-BFC95A82EFB8}'}else{'{FEFD1F37-DF01-58F7-9052-D89E6AA78ADE}'}
+        $product=if([Environment]::Is64BitOperatingSystem -and (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\excel.exe') -and ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue).Platform -eq 'x64')){'{2B13FE98-BAA8-5BD5-B89E-2E7E40B22806}'}else{'{819B2CE2-5057-5719-9425-B6A2BDC141AD}'}
         if($PreviousPackage -and (Get-Item $installedDll).VersionInfo.FileVersion -eq '1.0.0.0'){$product='"'+$previous+'"'}
         $msi=Start-Process msiexec.exe -ArgumentList @('/x',$product,'/qn','/norestart') -WindowStyle Hidden -Wait -PassThru
         if($msi.ExitCode -ne 0){throw "Uninstall failed $($msi.ExitCode)"}

@@ -9,9 +9,20 @@ function Interop($type,$name) {
 $excel=Interop 'GAC_MSIL' 'Microsoft.Office.Interop.Excel'
 $office=Interop 'GAC_MSIL' 'office'
 $ext=Interop 'GAC' 'Extensibility'
-$icons=Get-ChildItem '图标' -Filter '*-*.png' | ForEach-Object { '/resource:'+$_.FullName+','+$_.Name }
+[xml]$ribbon=Get-Content -LiteralPath '源码/ribbon.xml' -Raw -Encoding UTF8
+$icons=foreach($button in $ribbon.SelectNodes("//*[@getImage='Icon']")){
+    foreach($size in 16,32){
+        $name=$button.GetAttribute('id')+'-'+$size+'.png'
+        $icon=Get-Item -LiteralPath (Join-Path '图标' $name)
+        '/resource:'+$icon.FullName+','+$name
+    }
+}
+$cards=foreach($name in 'official.png','contact.jpg','group.jpg'){
+    $card=Get-Item -LiteralPath (Join-Path '素材/关于查哥' $name)
+    '/resource:'+$card.FullName+',about.'+$name
+}
 New-Item -ItemType Directory -Force '构建','发布' | Out-Null
-& $csc /nologo /utf8output /codepage:65001 /target:library /optimize+ /out:构建\ChageToolbox.dll "/link:$excel" "/link:$office" "/link:$ext" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /resource:源码\ribbon.xml,ribbon.xml @icons 源码\Data.cs 源码\MultiBook.cs 源码\SheetTools.cs 源码\BatchNames.cs 源码\ViewTools.cs 源码\Spotlight.cs 源码\Ribbon.cs
+& $csc /nologo /utf8output /codepage:65001 /target:library /optimize+ /out:构建\ChageToolbox.dll "/link:$excel" "/link:$office" "/link:$ext" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /resource:源码\ribbon.xml,ribbon.xml @icons @cards 源码\Data.cs 源码\MultiBook.cs 源码\SheetTools.cs 源码\BatchNames.cs 源码\ViewTools.cs 源码\Spotlight.cs 源码\Ribbon.cs
 if($LASTEXITCODE){throw 'Add-in build failed'}
 & $csc /nologo /utf8output /codepage:65001 /target:exe /optimize+ /out:构建\Verify.exe "/link:$excel" "/link:$office" "/link:$ext" /r:构建\ChageToolbox.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll 源码\Verify.cs 源码\VerifyBatch.cs 源码\VerifySheetTools.cs 源码\VerifyNames.cs 源码\VerifyView.cs
 if($LASTEXITCODE){throw 'Verification executable build failed'}

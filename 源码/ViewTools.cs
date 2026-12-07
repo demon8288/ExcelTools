@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Runtime.InteropServices;
 using Excel = Microsoft.Office.Interop.Excel;
 
 namespace Chage {
@@ -25,18 +24,5 @@ namespace Chage {
             } finally { app.EnableEvents = events; app.ScreenUpdating = screen; }
         }
 
-        public static bool SheetIsProtected(Excel.Worksheet sheet) {
-            return sheet.ProtectContents || sheet.ProtectDrawingObjects || sheet.ProtectScenarios;
-        }
-
-        public static bool UnprotectSheet(Excel.Worksheet sheet, string password) {
-            if (!SheetIsProtected(sheet)) return true;
-            try { sheet.Unprotect(password); }
-            catch (COMException ex) {
-                if (ex.ErrorCode != unchecked((int)0x800A03EC) || !SheetIsProtected(sheet)) throw;
-                return false;
-            }
-            return !SheetIsProtected(sheet);
-        }
     }
 }
