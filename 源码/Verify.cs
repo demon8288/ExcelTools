@@ -10,6 +10,7 @@ class Verify {
         X.Application app=null; X.Workbook source=null, merged=null, tabs=null;
         try{
             app=new X.Application();app.DisplayAlerts=false;
+            if (args.Length==2 && args[0]=="--view") { VerifyView.Run(app,Path.GetFullPath(args[1])); return 0; }
             source=app.Workbooks.Open(Path.GetFullPath(args[0]),ReadOnly:true);
             var src=source.Worksheets.Cast<X.Worksheet>().Select(w=>Records.Read(Records.ForMerge(w,1))).ToArray();
             merged=Operations.Merge(app,src);
@@ -40,6 +41,7 @@ class Verify {
             VerifyBatch.Run(app,source,Path.GetFullPath(args[0]),args[1]);
             VerifySheetTools.Run(app,Path.GetFullPath(args[1]));
             VerifyNames.Run(app,Path.GetFullPath(args[1]));
+            VerifyView.Run(app,Path.GetFullPath(args[1]));
             return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
         finally{if(tabs!=null)tabs.Close(false);if(merged!=null)merged.Close(false);if(source!=null)source.Close(false);if(app!=null)app.Quit();}

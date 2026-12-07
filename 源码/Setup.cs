@@ -8,8 +8,8 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
-[assembly:AssemblyVersion("1.3.0.0")]
-[assembly:AssemblyFileVersion("1.3.0.0")]
+[assembly:AssemblyVersion("1.4.0.0")]
+[assembly:AssemblyFileVersion("1.4.0.0")]
 [assembly:AssemblyTitle("查哥工具箱安装程序")]
 [assembly:AssemblyProduct("查哥工具箱")]
 namespace ChageSetup {
@@ -22,7 +22,7 @@ namespace ChageSetup {
             Text="查哥工具箱安装程序";Font=new Font("Microsoft YaHei UI",10);
             ClientSize=new Size(480,244);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;
-            var heading=new Label{Text="查哥工具箱 1.3.0",Font=new Font(Font.FontFamily,19,FontStyle.Bold),ForeColor=Color.FromArgb(25,106,75),AutoSize=true,Location=new Point(22,16)};
+            var heading=new Label{Text="查哥工具箱 1.4.0",Font=new Font(Font.FontFamily,19,FontStyle.Bold),ForeColor=Color.FromArgb(25,106,75),AutoSize=true,Location=new Point(22,16)};
             var features=new Label{Text="合并与拆分　·　工作表导航　·　文件清单与批量创建",AutoSize=true,Location=new Point(24,66)};
             status.SetBounds(24,108,430,76);
             status.Text="请先保存并关闭 Excel。本程序会为当前 Windows 用户安装工具箱。";
@@ -81,7 +81,7 @@ namespace ChageSetup {
             try {
                 using(var payload=Assembly.GetExecutingAssembly().GetManifestResourceStream(arch+".msi"))
                 using(var file=new FileStream(package,FileMode.CreateNew,FileAccess.Write,FileShare.None))payload.CopyTo(file);
-                string code=arch=="x64"?"{2C0F7F63-9AAE-542D-8A23-4F5A932232C1}":"{EB76701E-71D3-56DF-BB6A-34C5F05D1CF0}";
+                string code=arch=="x64"?"{FD46D494-9E82-583D-8049-BFC95A82EFB8}":"{FEFD1F37-DF01-58F7-9052-D89E6AA78ADE}";
                 string args="/i \""+package+"\" /qn /norestart /L*v \""+log+"\"";
                 if(MsiQueryProductState(code)==5)args+=" REINSTALL=ALL REINSTALLMODE=amus";
                 var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),args){UseShellExecute=false,CreateNoWindow=true};

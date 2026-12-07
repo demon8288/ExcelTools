@@ -58,13 +58,31 @@ def icon(kind, size):
         else:
             for y in (21,25):
                 line([(5*k,y*k),(27*k,y*k)],GREEN,max(.8,1.6*k))
-    elif kind in ('exportSheets', 'sheetIndex', 'backIndex', 'listFiles', 'nameBooks', 'nameSheets'):
+    elif kind in ('exportSheets', 'sheetIndex', 'backIndex', 'listFiles', 'nameBooks', 'nameSheets',
+                  'showSheets', 'unlockSheet', 'spotlight'):
         k = size/32
         def stroke(points, color=GREEN, width=2.2):
             line([(x*k, y*k) for x, y in points], color, width*k)
         def panel(l, t, r, b):
             box(l*k, t*k, r*k, b*k, WHITE, INK, 2*k, k)
-        if kind == 'listFiles':
+        if kind == 'showSheets':
+            panel(3, 8, 25, 28)
+            panel(7, 4, 29, 24)
+            stroke([(10, 14), (15, 10), (21, 10), (26, 14), (21, 18), (15, 18), (10, 14)])
+            box(16*k, 12*k, 20*k, 16*k, GREEN)
+        elif kind == 'unlockSheet':
+            panel(5, 14, 24, 29)
+            stroke([(10, 14), (10, 9), (13, 4), (20, 3), (25, 7)], INK, 3)
+            stroke([(14, 19), (14, 24)], GREEN, 3)
+        elif kind == 'spotlight':
+            panel(2, 3, 30, 29)
+            box(3*k, 12*k, 29*k, 19*k, MINT)
+            box(12*k, 4*k, 19*k, 28*k, MINT)
+            box(12*k, 12*k, 19*k, 19*k, GREEN)
+            for pos in (11, 20):
+                stroke([(pos, 5), (pos, 27)], INK, 1.2)
+                stroke([(4, pos), (28, pos)], INK, 1.2)
+        elif kind == 'listFiles':
             panel(2, 8, 30, 28)
             stroke([(3, 8), (3, 5), (12, 5), (15, 8)])
             for y in (15, 21):
@@ -121,6 +139,7 @@ def icon(kind, size):
 names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
 names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
+names += [('showSheets','取消隐藏所有工作表'),('unlockSheet','解除工作表保护'),('spotlight','聚光灯')]
 for key,_ in names:
     for size in (16,32):
         icon(key,size).save(OUT/f'{key}-{size}.png')

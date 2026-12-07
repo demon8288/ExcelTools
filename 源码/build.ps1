@@ -11,9 +11,9 @@ $office=Interop 'GAC_MSIL' 'office'
 $ext=Interop 'GAC' 'Extensibility'
 $icons=Get-ChildItem '图标' -Filter '*-*.png' | ForEach-Object { '/resource:'+$_.FullName+','+$_.Name }
 New-Item -ItemType Directory -Force '构建','发布' | Out-Null
-& $csc /nologo /utf8output /codepage:65001 /target:library /optimize+ /out:构建\ChageToolbox.dll "/link:$excel" "/link:$office" "/link:$ext" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /resource:源码\ribbon.xml,ribbon.xml @icons 源码\Data.cs 源码\MultiBook.cs 源码\SheetTools.cs 源码\BatchNames.cs 源码\Ribbon.cs
+& $csc /nologo /utf8output /codepage:65001 /target:library /optimize+ /out:构建\ChageToolbox.dll "/link:$excel" "/link:$office" "/link:$ext" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /resource:源码\ribbon.xml,ribbon.xml @icons 源码\Data.cs 源码\MultiBook.cs 源码\SheetTools.cs 源码\BatchNames.cs 源码\ViewTools.cs 源码\Spotlight.cs 源码\Ribbon.cs
 if($LASTEXITCODE){throw 'Add-in build failed'}
-& $csc /nologo /utf8output /codepage:65001 /target:exe /optimize+ /out:构建\Verify.exe "/link:$excel" "/link:$office" "/link:$ext" /r:构建\ChageToolbox.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll 源码\Verify.cs 源码\VerifyBatch.cs 源码\VerifySheetTools.cs 源码\VerifyNames.cs
+& $csc /nologo /utf8output /codepage:65001 /target:exe /optimize+ /out:构建\Verify.exe "/link:$excel" "/link:$office" "/link:$ext" /r:构建\ChageToolbox.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll 源码\Verify.cs 源码\VerifyBatch.cs 源码\VerifySheetTools.cs 源码\VerifyNames.cs 源码\VerifyView.cs
 if($LASTEXITCODE){throw 'Verification executable build failed'}
 if(Test-Path '源码\msi.py'){
     python '源码\msi.py'

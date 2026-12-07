@@ -11,8 +11,9 @@ using Office=Microsoft.Office.Core;
 using Excel=Microsoft.Office.Interop.Excel;
 
 [assembly:AssemblyVersion("1.0.0.0")]
-[assembly:AssemblyFileVersion("1.3.0.0")]
+[assembly:AssemblyFileVersion("1.4.0.0")]
 [assembly:AssemblyTitle("查哥工具箱")]
+[assembly:System.Runtime.CompilerServices.InternalsVisibleTo("Verify")]
 [assembly:ComVisible(false)]
 namespace Chage {
     [ComVisible(true), Guid("3E1C642F-7782-4A6B-90DB-4637C1770EC7"), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
@@ -33,12 +34,14 @@ namespace Chage {
         ClassInterface(ClassInterfaceType.None),ComDefaultInterface(typeof(IButtons))]
     public sealed class Ribbon : IDTExtensibility2, Office.IRibbonExtensibility, IButtons {
         Excel.Application app;
+        Spotlight spotlight;
         readonly Dictionary<string,object> images=new Dictionary<string,object>();
-        public void OnConnection(object application,ext_ConnectMode mode,object addin,ref Array custom){app=(Excel.Application)application;}
-        public void OnDisconnection(ext_DisconnectMode mode,ref Array custom){images.Clear();app=null;}
+        public void OnConnection(object application,ext_ConnectMode mode,object addin,ref Array custom){app=(Excel.Application)application;spotlight=new Spotlight(app);}
+        public void OnDisconnection(ext_DisconnectMode mode,ref Array custom){CloseSpotlight();images.Clear();app=null;}
         public void OnAddInsUpdate(ref Array custom){}
         public void OnStartupComplete(ref Array custom){}
-        public void OnBeginShutdown(ref Array custom){}
+        public void OnBeginShutdown(ref Array custom){CloseSpotlight();}
+        void CloseSpotlight() { if(spotlight!=null){spotlight.Dispose();spotlight=null;} }
         public string GetCustomUI(string ribbonID) {
             using(var reader=new StreamReader(typeof(Ribbon).Assembly.GetManifestResourceStream("ribbon.xml")))return reader.ReadToEnd();
         }
@@ -74,6 +77,24 @@ namespace Chage {
                 var wb=app.ActiveWorkbook;
                 if(wb==null)throw new InvalidOperationException("请先打开要处理的工作簿。");
                 switch(control.Id) {
+                    case "showSheets":
+                        int revealed=Operations.RevealSheets(wb);
+                        MessageBox.Show(owner,revealed==0?"当前工作簿的所有工作表都已显示。":"已显示 "+revealed+" 张工作表。请按需保存当前工作簿。","取消隐藏所有工作表");
+                        break;
+                    case "unlockSheet":
+                        RemoveProtection(owner,app.ActiveSheet as Excel.Worksheet);
+                        break;
+                    case "spotlight":
+                        spotlight.SetEnabled(!spotlight.Enabled);
+                        break;
+                    case "spotColor":
+                        using(var dialog=new ColorDialog {Color=spotlight.Tint,FullOpen=true}) {
+                            if(dialog.ShowDialog(owner)==DialogResult.OK) {
+                                spotlight.Tint=dialog.Color;
+                                spotlight.SetEnabled(true);
+                            }
+                        }
+                        break;
                     case "nameBooks": case "nameSheets":
                         var selected = app.Selection as Excel.Range;
                         if (selected == null) throw new InvalidOperationException("请先选中要用作名称的单元格。");
@@ -116,6 +137,30 @@ namespace Chage {
                     form.ShowDialog(owner);
                 }
             }catch(Exception ex){MessageBox.Show(owner,ex.Message,"查哥工具箱",MessageBoxButtons.OK,MessageBoxIcon.Information);}
+        }
+        static void RemoveProtection(IWin32Window owner, Excel.Worksheet sheet) {
+            if (sheet==null || sheet.Type!=Excel.XlSheetType.xlWorksheet) throw new InvalidOperationException("请先切换到要解除保护的工作表。");
+            if (!Operations.SheetIsProtected(sheet)) { MessageBox.Show(owner,"当前工作表已经可以编辑。","解除工作表保护"); return; }
+            if (!Operations.UnprotectSheet(sheet,"")) {
+                using (var form=new Form {Text="解除工作表保护",StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,
+                    FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,ClientSize=new Size(420,132)}) {
+                    var label=new Label {Text="请输入工作表「"+sheet.Name+"」的现有密码",AutoSize=false};
+                    label.SetBounds(14,12,390,24);
+                    var password=new TextBox {UseSystemPasswordChar=true};
+                    password.SetBounds(14,41,390,26);
+                    var ok=new Button {Text="解除保护",DialogResult=DialogResult.OK}; ok.SetBounds(220,87,88,30);
+                    var cancel=new Button {Text="取消",DialogResult=DialogResult.Cancel}; cancel.SetBounds(316,87,88,30);
+                    form.Controls.AddRange(new Control[]{label,password,ok,cancel});
+                    form.AcceptButton=ok; form.CancelButton=cancel; form.ActiveControl=password;
+                    do {
+                        if (form.ShowDialog(owner)!=DialogResult.OK) return;
+                        if (Operations.UnprotectSheet(sheet,password.Text)) break;
+                        label.Text="密码未通过，请重新输入。";
+                        form.ActiveControl=password; password.SelectAll();
+                    } while (true);
+                }
+            }
+            MessageBox.Show(owner,"已解除工作表「"+sheet.Name+"」的保护。保存工作簿后生效。","解除工作表保护");
         }
         void Merge(IWin32Window owner,Excel.Workbook wb) {
             using(var dialog=new MergeForm(wb)) {
