@@ -23,9 +23,14 @@ internal static class VerifySheetTools {
             using (var icon = typeof(Ribbon).Assembly.GetManifestResourceStream("releaseSheets-" + size + ".png"))
                 Check(icon != null && icon.Length > 0, "release icon " + size);
 
+        string dir = Path.Combine(Path.GetTempPath(), "ChageVerifyRelease-" + Guid.NewGuid().ToString("N").Substring(0,8));
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "源工作簿.xlsx");
+        bool testMode = Operations.ReleaseTestMode;
         var source = app.Workbooks.Add(X.XlWBATemplate.xlWBATWorksheet);
-        X.Workbook report = null, secondReport = null;
+        X.Workbook released = null;
         try {
+            Operations.ReleaseTestMode = true;
             var first = (X.Worksheet)source.Worksheets[1];
             first.Name = "=1+1";
             first.Range["A1"].Value2 = "原始值";
@@ -34,32 +39,41 @@ internal static class VerifySheetTools {
             second.Visible = X.XlSheetVisibility.xlSheetHidden;
             third.Visible = X.XlSheetVisibility.xlSheetVeryHidden;
             source.Charts.Add(After:third);
+            first.Protect("first");
+            second.Protect("second");
+            source.SaveAs(path, X.XlFileFormat.xlOpenXMLWorkbook);
 
-            report = Operations.RunSheetRelease(source, Operations.CustomSheetRelease);
-            var page = (X.Worksheet)report.Worksheets[1];
-            Check(page.Name == "解除日志" && page.UsedRange.Rows.Count == 4, "separate log for three worksheets");
+            int booksBefore = app.Workbooks.Count;
+            Operations.RunSheetRelease(source, Operations.CustomSheetRelease);
+            Check(app.Workbooks.Count == booksBefore + 1, "only the released copy opens, no log workbook");
             var names = new[] {first.Name, second.Name, third.Name};
-            for (int i = 0; i < names.Length; i++) {
-                Check((string)page.Cells[i+2,1].Value2 == source.Name && (string)page.Cells[i+2,2].Value2 == names[i] &&
-                    (string)page.Cells[i+2,3].Value2 == "未执行" && (string)page.Cells[i+2,4].Value2 == "尚未填写自定义语句。",
-                    "placeholder logged for " + names[i]);
-            }
-            Check(!(bool)page.Cells[2,2].HasFormula && (string)first.Range["A1"].Value2 == "原始值" &&
+            Check((string)first.Range["A1"].Value2 == "原始值" &&
                 second.Visible == X.XlSheetVisibility.xlSheetHidden && third.Visible == X.XlSheetVisibility.xlSheetVeryHidden,
-                "literal sheet name, source contents and visibility preserved");
-            // Keep the report active to verify that all parameters still refer to the source.
+                "source contents and visibility preserved");
+            Check(first.ProtectContents && second.ProtectContents, "source workbook stays protected");
+
+            string output = Directory.GetFiles(dir, "*_已解除保护*.xlsx")
+                .Where(f => !Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal))
+                .OrderBy(File.GetCreationTimeUtc).Last();
+            released = app.Workbooks.Cast<X.Workbook>().FirstOrDefault(b => b.FullName == output) ?? app.Workbooks.Open(output);
+            Check(released.Worksheets.Count == 3 && !((X.Worksheet)released.Worksheets[1]).ProtectContents &&
+                !((X.Worksheet)released.Worksheets[2]).ProtectContents &&
+                !((X.Worksheet)released.Worksheets[3]).ProtectContents, "released copy has no protected worksheets");
+
             int calls = 0;
-            secondReport = Operations.RunSheetRelease(source, delegate(X.Workbook workbook, X.Worksheet sheet) {
-                Check(workbook.Name == source.Name && sheet.Name == names[calls++], "source parameters in tab order");
-                if (sheet.Name == second.Name) throw new InvalidOperationException("单表测试错误");
-            });
-            page = (X.Worksheet)secondReport.Worksheets[1];
-            Check(calls == 3 && (string)page.Cells[2,3].Value2 == "已执行" &&
-                (string)page.Cells[3,3].Value2 == "失败" && (string)page.Cells[3,4].Value2 == "单表测试错误" &&
-                (string)page.Cells[4,3].Value2 == "已执行", "one failure logged and next sheet processed");
+            bool reported = false;
+            try {
+                Operations.RunSheetRelease(source, delegate(X.Workbook workbook, X.Worksheet sheet) {
+                    Check(workbook.Name == source.Name && sheet.Name == names[calls++], "source parameters in tab order");
+                    if (sheet.Name == second.Name) throw new InvalidOperationException("单表测试错误");
+                });
+            } catch (InvalidOperationException error) {
+                reported = error.Message.Contains("单表测试错误");
+            }
+            Check(calls == 3 && reported, "all sheets visited and failure reported without log");
         } finally {
-            if (secondReport != null) secondReport.Close(false);
-            if (report != null) report.Close(false);
+            Operations.ReleaseTestMode = testMode;
+            if (released != null) released.Close(false);
             source.Close(false);
         }
     }
