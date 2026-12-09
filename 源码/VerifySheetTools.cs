@@ -14,13 +14,62 @@ internal static class VerifySheetTools {
         cell.Hyperlinks[1].Follow(NewWindow:false);
         Check(((X.Worksheet)book.ActiveSheet).Name == expected, "hyperlink jumps to " + expected);
     }
+    public static void RunRelease(X.Application app) {
+        var xml = new XmlDocument();
+        xml.LoadXml(new Ribbon().GetCustomUI(""));
+        Check(xml.SelectSingleNode("//*[@id='chageSheetView']/*[@id='releaseSheets' and @label='解除' and @onAction='Click']") != null,
+            "release button and click callback");
+        foreach (var size in new[] {16, 32})
+            using (var icon = typeof(Ribbon).Assembly.GetManifestResourceStream("releaseSheets-" + size + ".png"))
+                Check(icon != null && icon.Length > 0, "release icon " + size);
+
+        var source = app.Workbooks.Add(X.XlWBATemplate.xlWBATWorksheet);
+        X.Workbook report = null, secondReport = null;
+        try {
+            var first = (X.Worksheet)source.Worksheets[1];
+            first.Name = "=1+1";
+            first.Range["A1"].Value2 = "原始值";
+            var second = (X.Worksheet)source.Worksheets.Add(After:first);
+            var third = (X.Worksheet)source.Worksheets.Add(After:second);
+            second.Visible = X.XlSheetVisibility.xlSheetHidden;
+            third.Visible = X.XlSheetVisibility.xlSheetVeryHidden;
+            source.Charts.Add(After:third);
+
+            report = Operations.RunSheetRelease(source, Operations.CustomSheetRelease);
+            var page = (X.Worksheet)report.Worksheets[1];
+            Check(page.Name == "解除日志" && page.UsedRange.Rows.Count == 4, "separate log for three worksheets");
+            var names = new[] {first.Name, second.Name, third.Name};
+            for (int i = 0; i < names.Length; i++) {
+                Check((string)page.Cells[i+2,1].Value2 == source.Name && (string)page.Cells[i+2,2].Value2 == names[i] &&
+                    (string)page.Cells[i+2,3].Value2 == "未执行" && (string)page.Cells[i+2,4].Value2 == "尚未填写自定义语句。",
+                    "placeholder logged for " + names[i]);
+            }
+            Check(!(bool)page.Cells[2,2].HasFormula && (string)first.Range["A1"].Value2 == "原始值" &&
+                second.Visible == X.XlSheetVisibility.xlSheetHidden && third.Visible == X.XlSheetVisibility.xlSheetVeryHidden,
+                "literal sheet name, source contents and visibility preserved");
+            // Keep the report active to verify that all parameters still refer to the source.
+            int calls = 0;
+            secondReport = Operations.RunSheetRelease(source, delegate(X.Workbook workbook, X.Worksheet sheet) {
+                Check(workbook.Name == source.Name && sheet.Name == names[calls++], "source parameters in tab order");
+                if (sheet.Name == second.Name) throw new InvalidOperationException("单表测试错误");
+            });
+            page = (X.Worksheet)secondReport.Worksheets[1];
+            Check(calls == 3 && (string)page.Cells[2,3].Value2 == "已执行" &&
+                (string)page.Cells[3,3].Value2 == "失败" && (string)page.Cells[3,4].Value2 == "单表测试错误" &&
+                (string)page.Cells[4,3].Value2 == "已执行", "one failure logged and next sheet processed");
+        } finally {
+            if (secondReport != null) secondReport.Close(false);
+            if (report != null) report.Close(false);
+            source.Close(false);
+        }
+    }
     public static void Run(X.Application app, string folder) {
         var asm = typeof(Ribbon).Assembly;
         var xml = new XmlDocument();
         xml.LoadXml(new Ribbon().GetCustomUI(""));
         var buttons = xml.SelectNodes("//*[local-name()='button' and @getImage='Icon']");
-        Check(buttons.Count == 18 && xml.SelectSingleNode("//*[local-name()='menu']/*[@id='spotColor' and @onAction='Click']")!=null,
-            "eighteen ribbon commands plus spotlight color menu");
+        Check(buttons.Count == 19 && xml.SelectSingleNode("//*[local-name()='menu']/*[@id='spotColor' and @onAction='Click']")!=null,
+            "nineteen ribbon commands plus spotlight color menu");
         Check(xml.SelectSingleNode("//*[@id='unlockSheet']") == null &&
             !asm.GetManifestResourceNames().Any(name => name.StartsWith("unlockSheet-", StringComparison.Ordinal)),
             "retired worksheet protection command and icons absent");

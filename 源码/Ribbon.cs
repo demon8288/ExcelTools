@@ -112,6 +112,9 @@ namespace Chage {
                 var wb=app.ActiveWorkbook;
                 if(wb==null)throw new InvalidOperationException("请先打开要处理的工作簿。");
                 switch(control.Id) {
+                    case "releaseSheets":
+                        Operations.RunSheetRelease(wb, Operations.CustomSheetRelease);
+                        break;
                     case "showSheets":
                         int revealed=Operations.RevealSheets(wb);
                         MessageBox.Show(owner,revealed==0?"当前工作簿的所有工作表都已显示。":"已显示 "+revealed+" 张工作表。请按需保存当前工作簿。","取消隐藏所有工作表");

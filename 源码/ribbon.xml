@@ -21,6 +21,7 @@
     </group>
     <group id="chageSheetView" label="工作表与视图">
       <button id="showSheets" size="large" label="取消隐藏所有工作表" getImage="Icon" onAction="Click" screentip="显示当前簿所有工作表" supertip="一次显示普通隐藏和深度隐藏的工作表，并报告显示张数。"/>
+      <button id="releaseSheets" size="large" label="解除" getImage="Icon" onAction="Click" screentip="解除" supertip="逐张处理当前工作簿的普通工作表（含隐藏表），并在新工作簿中列出每张表的结果。"/>
       <splitButton id="spotOptions" size="large">
         <button id="spotlight" label="聚光灯" getImage="Icon" onAction="Click" screentip="打开或关闭聚光灯" supertip="随当前单元格高亮所在行和列。点下拉箭头可以自定义颜色。"/>
         <menu id="spotMenu"><button id="spotColor" label="自定义聚光灯颜色…" onAction="Click"/></menu>
