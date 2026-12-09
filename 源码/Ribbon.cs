@@ -44,7 +44,7 @@ namespace Chage {
             app=(Excel.Application)application;
             spotlight=new Spotlight(app);
             updates=new UpdateChecks(ReadyForUpdate, ToolboxRelease.Fetch,
-                (manual, release) => UpdateChecks.Show(new WindowHandle(app.Hwnd), release), RefreshUpdateLabel);
+                (manual, release) => UpdateChecks.Show(new WindowHandle(app.Hwnd), manual, release), RefreshUpdateLabel);
         }
         public void OnDisconnection(ext_DisconnectMode mode,ref Array custom){CloseUpdates();CloseSpotlight();images.Clear();app=null;}
         public void OnAddInsUpdate(ref Array custom){}

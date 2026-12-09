@@ -201,11 +201,12 @@ function CheckExcel($showRibbon){
                 try{
                     $text=($notice.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name}) -join ' '
                     if($text -notlike ("*当前版本 v"+$version+"*") -or ($text -notlike '*最新正式版 v*' -and $text -notlike '*发现新版 v*')){throw ("No online version result: "+$text)}
+                    if(!(Named $notice '以后自动更新')){throw 'Missing automatic-update preference.'}
                     Write-Output ("OK installed Excel update dialog: "+$text)
                 }finally{
-                    $dismiss=[UiButton]::GetDlgItem([IntPtr]$notice.Current.NativeWindowHandle,7)
-                    if(!$dismiss.ToInt64()){$dismiss=[UiButton]::GetDlgItem([IntPtr]$notice.Current.NativeWindowHandle,1)}
-                    [void][UiButton]::PostMessage($dismiss,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+                    $dismiss=Named $notice '稍后提醒'
+                    if(!$dismiss){$dismiss=Named $notice '确定'}
+                    if($dismiss){Press $dismiss}
                 }
                 return
             }

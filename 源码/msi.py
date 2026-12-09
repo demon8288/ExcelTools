@@ -46,6 +46,9 @@ def make(arch):
     work.mkdir(exist_ok=True)
     archive=work/'payload.cab'
     subprocess.run(['makecab.exe','/D','CompressionType=MSZIP',str(BUILD/'ChageToolbox.dll'),str(archive)],check=True,stdout=subprocess.DEVNULL)
+    updater = BUILD / 'ChageUpdate.exe'
+    updater_archive = work / 'updater.cab'
+    subprocess.run(['makecab.exe','/D','CompressionType=MSZIP',str(updater),str(updater_archive)],check=True,stdout=subprocess.DEVNULL)
     # A single-file makecab archive retains its input name as the cabinet member.
     path=work/('package-'+uuid.uuid4().hex+'.msi')
     db=U()
@@ -67,8 +70,10 @@ def make(arch):
         table('FeatureComponents','Feature_ Component_','s38 s72','Feature_ Component_',[('Main','Tool')])
         dll=BUILD/'ChageToolbox.dll'
         table('File','File Component_ FileName FileSize Version Language Attributes Sequence','s72 s72 l255 i4 S72 S20 I2 i4','File',[
-            ('ChageToolbox.dll','Tool','CHAGETBX.DLL|ChageToolbox.dll',dll.stat().st_size,VERSION+'.0','',16384,1)])
-        table('Media','DiskId LastSequence DiskPrompt Cabinet VolumeLabel Source','i2 i4 L64 S255 S32 S72','DiskId',[(1,1,'','#payload.cab','','')])
+            ('ChageToolbox.dll','Tool','CHAGETBX.DLL|ChageToolbox.dll',dll.stat().st_size,VERSION+'.0','',16384,1),
+            ('ChageUpdate.exe','Tool','CHAGEUPD.EXE|ChageUpdate.exe',updater.stat().st_size,VERSION+'.0','',16384,2)])
+        table('Media','DiskId LastSequence DiskPrompt Cabinet VolumeLabel Source','i2 i4 L64 S255 S32 S72','DiskId',[
+            (1,1,'','#payload.cab','',''),(2,2,'','#updater.cab','','')])
         cls='Software\\Classes\\CLSID\\'+CLASS
         prog='Software\\Classes\\'+PROGID
         addin='Software\\Microsoft\\Office\\Excel\\Addins\\'+PROGID
@@ -80,8 +85,10 @@ def make(arch):
         actions=[('FindRelatedProducts','',25),('LaunchConditions','',100),('ValidateProductID','',700),('CostInitialize','',800),('FileCost','',900),('CostFinalize','',1000),('InstallValidate','',1400),('InstallInitialize','',1500),('RemoveExistingProducts','OLDPRODUCTS',1510),('ProcessComponents','',1600),('UnpublishFeatures','',1800),('RemoveRegistryValues','',2600),('RemoveFiles','',3500),('InstallFiles','',4000),('WriteRegistryValues','',5000),('RegisterUser','',6000),('RegisterProduct','',6100),('PublishFeatures','',6300),('PublishProduct','',6400),('InstallFinalize','',6600)]
         table('InstallExecuteSequence','Action Condition Sequence','s72 S255 I2','Action',actions)
         v=U();ok(view_open(db,'INSERT INTO \x60_Streams\x60 (\x60Name\x60, \x60Data\x60) VALUES (?, ?)',c.byref(v)),'open stream')
-        record=record_new(2);ok(record_text(record,1,'payload.cab'),'name');ok(record_stream(record,2,str(archive)),'stream');ok(execute(v,record),'cabinet')
-        close(record);close(v)
+        for cabinet in (archive, updater_archive):
+            record=record_new(2);ok(record_text(record,1,cabinet.name),'name');ok(record_stream(record,2,str(cabinet)),'stream');ok(execute(v,record),'cabinet')
+            close(record)
+        close(v)
         info=U();ok(summary(db,None,12,c.byref(info)),'summary')
         for prop,value in [(2,'Installation Database'),(3,'Chage Excel Toolbox'),(4,'Chage'),(7,('x64' if arch=='x64' else 'Intel')+';2052'),(9,'{'+str(uuid.uuid4()).upper()+'}')]:
             ok(setprop(info,prop,30,0,None,value),'summary text')

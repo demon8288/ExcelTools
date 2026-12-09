@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.IO;
 using System.Net.Http;
 using System.Security.Authentication;
 using System.Text.RegularExpressions;
@@ -94,33 +96,81 @@ namespace Chage {
             catch (Exception) { return null; } // Offline, timed out, or no recognisable stable release.
         }
 
-        internal static void Show(IWin32Window owner, ToolboxRelease release) {
+        internal static bool ShouldDownload(bool manual, ToolboxRelease release, bool busy, ref bool automatic,
+                string lastError, Func<UpdateDialog, DialogResult> show) {
+            bool newer = release != null && release.Version > new Version(ToolboxVersion.Number);
+            if (!manual && (busy || !newer)) return false;
+            if (!manual && automatic) return true;
+            using (var dialog = new UpdateDialog(release, busy, automatic, lastError)) {
+                var result = show(dialog);
+                if (result == DialogResult.Cancel) return false;
+                // “稍后提醒”不会开启自动更新，但可以用它关闭已有的自动更新。
+                if (result == DialogResult.OK || !dialog.Automatic) automatic = dialog.Automatic;
+                return result == DialogResult.OK && newer && !busy;
+            }
+        }
+
+        internal static void Show(IWin32Window owner, bool manual, ToolboxRelease release) {
             const string title = "查哥工具箱 · 检查更新";
-            const string current = "当前版本 v" + ToolboxVersion.Number;
-            if (release == null) {
-                MessageBox.Show(owner, current + "。\n暂时无法获取最新版本，请检查网络连接后重试。", title,
+            try {
+                bool busy = UpdateState.Active(UpdateState.DownloadLock) || UpdateState.Active(UpdateState.InstallLock);
+                bool saved = UpdateState.Automatic, automatic = saved;
+                bool download = ShouldDownload(manual, release, busy, ref automatic, UpdateState.LastError,
+                    dialog => dialog.ShowDialog(owner));
+                if (automatic != saved) UpdateState.Automatic = automatic;
+                if (!download) return;
+                var worker = Path.Combine(Path.GetDirectoryName(typeof(UpdateChecks).Assembly.Location), "ChageUpdate.exe");
+                using (Process.Start(new ProcessStartInfo(worker, release.Version.ToString()) {
+                    UseShellExecute = false, CreateNoWindow = true
+                })) { }
+            } catch (Exception error) {
+                MessageBox.Show(owner, "更新任务未能启动。\n" + error.Message, title,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            if (release.Version <= new Version(ToolboxVersion.Number)) {
-                MessageBox.Show(owner, current + "。\n最新正式版 v" + release.Version + "，当前无需更新。", title,
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            string message = current + "，发现新版 v" + release.Version + "。\n\n是否打开新版下载页？\n"
-                + "在发布页的 Assets（附件）中下载安装程序，保存工作并关闭 Excel 后运行。";
-            if (MessageBox.Show(owner, message, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button2) == DialogResult.Yes) {
-                try { Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true }); }
-                catch (Exception) {
-                    MessageBox.Show(owner, "未能打开默认浏览器。请在浏览器中访问：\n" + release.Page.AbsoluteUri, title);
-                }
             }
         }
 
         public void Dispose() {
             disposed = true;
             timer.Dispose();
+        }
+    }
+
+    internal sealed class UpdateDialog : Form {
+        readonly CheckBox automatic = new CheckBox {Text = "以后自动更新", AutoSize = true};
+        internal bool Automatic { get { return automatic.Checked; } set { automatic.Checked = value; } }
+
+        internal UpdateDialog(ToolboxRelease release, bool busy, bool enabled, string lastError) {
+            Text = "查哥工具箱 · 检查更新";
+            Font = new Font("Microsoft YaHei UI", 10);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = MaximizeBox = ShowInTaskbar = false;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            var panel = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1 };
+            Controls.Add(panel);
+            bool offer = !busy && release != null && release.Version > new Version(ToolboxVersion.Number);
+            string message = "当前版本 v" + ToolboxVersion.Number + "。";
+            if (busy) message += "已有更新任务。安装会等到所有 Excel 窗口正常关闭后进行。";
+            else if (release == null) message += "暂时无法获取最新版本，请检查网络连接后重试。";
+            else if (offer) message += "发现新版 v" + release.Version + "。\n点击更新即可继续工作，下载完成并退出所有 Excel 窗口后自动安装。";
+            else message += "最新正式版 v" + release.Version + "，当前无需更新。";
+            if (!busy && lastError.Length > 0) message += "\n上次更新未完成：" + lastError;
+            panel.Controls.Add(new Label {Text = message, AutoSize = true, MaximumSize = new Size(420, 0)});
+            automatic.Checked = enabled;
+            automatic.Margin = new Padding(3, 14, 3, 14);
+            panel.Controls.Add(automatic);
+            var bar = new FlowLayoutPanel {AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft};
+            var accept = new Button {Text = offer ? "退出 Excel 后更新" : "确定", AutoSize = true, DialogResult = DialogResult.OK};
+            bar.Controls.Add(accept);
+            if (offer) {
+                var later = new Button {Text = "稍后提醒", AutoSize = true, DialogResult = DialogResult.Ignore};
+                bar.Controls.Add(later);
+                CancelButton = later;
+            }
+            AcceptButton = accept;
+            panel.Controls.Add(bar);
         }
     }
 }

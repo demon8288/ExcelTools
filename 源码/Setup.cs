@@ -3,9 +3,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly:AssemblyVersion(Chage.ToolboxVersion.FileNumber)]
@@ -57,7 +57,7 @@ namespace ChageSetup {
             if(complete){Close();return;}
             try {
                 string arch=Architecture(FindExcel());
-                if(Process.GetProcessesByName("EXCEL").Any(p=>p.SessionId==Process.GetCurrentProcess().SessionId)){
+                if(Chage.UpdateState.ExcelRunning()){
                     status.Text="Excel 仍在运行。请保存并关闭所有 Excel 窗口，再点击“重新检测”。";install.Text="重新检测";return;
                 }
                 running=true;install.Enabled=false;cancel.Enabled=false;status.Text="正在安装 Excel 工具箱…";
@@ -71,7 +71,7 @@ namespace ChageSetup {
                 worker.RunWorkerAsync();
             }catch(Exception e){running=false;status.Text=e.Message;install.Enabled=true;cancel.Enabled=true;}
         }
-        static void InstallPackage(string arch) {
+        static void InstallPackage(string arch, bool automatic = false) {
             // Isolate simultaneous runs and retain only a failure log if Windows Installer rejects the package.
             string dir=Path.Combine(Path.GetTempPath(),"ChageSetup-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
@@ -82,6 +82,7 @@ namespace ChageSetup {
                 using(var file=new FileStream(package,FileMode.CreateNew,FileAccess.Write,FileShare.None))payload.CopyTo(file);
                 string code=arch=="x64"?ProductCodes.X64:ProductCodes.X86;
                 string args="/i \""+package+"\" /qn /norestart /L*v \""+log+"\"";
+                if (automatic) args += " MSIRESTARTMANAGERCONTROL=DisableShutdown";
                 if(MsiQueryProductState(code)==5)args+=" REINSTALL=ALL REINSTALLMODE=amus";
                 var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),args){UseShellExecute=false,CreateNoWindow=true};
                 using(var process=Process.Start(start)) {
@@ -94,7 +95,40 @@ namespace ChageSetup {
                 if(success){if(File.Exists(log))File.Delete(log);Directory.Delete(dir);}
             }
         }
-        [STAThread] static void Main(){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new SetupForm());}
+        static int AfterExcelExit(int workerId) {
+            bool first;
+            using (var gate = new Mutex(false, Chage.UpdateState.InstallLock, out first)) {
+                if (!first) return 0;
+                // The worker is itself an installed file; let it leave before Windows Installer replaces it.
+                try {
+                    using (var worker = Process.GetProcessById(workerId))
+                        if (worker.ProcessName.Equals("ChageUpdate", StringComparison.OrdinalIgnoreCase)) worker.WaitForExit();
+                } catch (ArgumentException) { } // It already exited.
+                catch (InvalidOperationException) { }
+                Chage.UpdateState.AfterExcelCloses(Chage.UpdateState.ExcelRunning, () => Thread.Sleep(1000), delegate {
+                    string dll = Chage.UpdateState.InstalledDll;
+                    if (!File.Exists(dll)) return;
+                    var installed = new Version(FileVersionInfo.GetVersionInfo(dll).FileVersion);
+                    if (installed >= new Version(Chage.ToolboxVersion.FileNumber)) return;
+                    InstallPackage(Architecture(FindExcel()), true);
+                    Chage.UpdateState.LastError = "";
+                });
+                return 0;
+            }
+        }
+
+        [STAThread] static int Main(string[] args) {
+            if (args.Length > 0 && args[0] == "--after-excel-exit") {
+                int workerId;
+                if (args.Length != 2 || !int.TryParse(args[1], out workerId) || workerId <= 0) return 2;
+                try { return AfterExcelExit(workerId); }
+                catch (Exception error) { Chage.UpdateState.LastError = error.GetBaseException().Message; return 1; }
+            }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new SetupForm());
+            return 0;
+        }
     }
 }
 
