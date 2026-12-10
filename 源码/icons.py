@@ -39,6 +39,14 @@ def icon(kind, size):
         poly([(28*k, 4*k), (28*k, 13*k), (20*k, 12*k)], GREEN)
         line([(16*k, 10*k), (16*k, 22*k)], INK, 2.8*k)
         line([(11*k, 17*k), (16*k, 22*k), (21*k, 17*k)], INK, 2.8*k)
+    elif kind == 'removeHyperlinks':
+        k = size / 32
+        # Broken chain with two open links and short break marks.
+        for points in ([(14, 17), (11, 20), (8, 20), (5, 17), (5, 14), (10, 9), (13, 9)],
+                       [(18, 15), (21, 12), (24, 12), (27, 15), (27, 18), (22, 23), (19, 23)]):
+            line([(x*k, y*k) for x, y in points], GREEN, 3*k)
+        line([(16*k, 9*k), (18*k, 4*k)], INK, 2*k)
+        line([(16*k, 23*k), (14*k, 28*k)], INK, 2*k)
     elif kind == 'merge':
         if small:
             for x,d in [(2,1),(14,-1)]:
@@ -170,6 +178,7 @@ def icon(kind, size):
 
 names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
 names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
+names += [('removeHyperlinks','去除超链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
 names += [('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
 names += [('officialAccount','关注公众号'),('contactChage','联系查哥'),('qqGroup','加入QQ群'),('chageHome','查哥主页')]

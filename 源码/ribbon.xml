@@ -13,6 +13,7 @@
     <group id="chageNavigation" label="导航">
       <button id="sheetIndex" size="large" label="生成工作表目录" getImage="Icon" onAction="Click" screentip="生成或刷新工作表目录" supertip="把目录放在最前面，点击表名即可跳转到对应工作表。"/>
       <button id="backIndex" size="large" label="添加返回目录链接" getImage="Icon" onAction="Click" screentip="从各工作表返回目录" supertip="刷新目录，并在其余各表首行最后一项右侧添加返回目录链接。"/>
+      <button id="removeHyperlinks" size="large" label="去除超链接" getImage="Icon" onAction="Click" screentip="去除当前工作表的所有超链接" supertip="清除当前表中单元格和图形的链接，保留文字与格式。遇到 HYPERLINK 公式时，确认后将其转为当前值。"/>
     </group>
     <group id="chageBatch" label="文件与名称">
       <button id="listFiles" size="large" label="提取文件名" getImage="Icon" onAction="Click" screentip="提取文件名和后缀名" supertip="选择文件夹后，在新工作簿 A 列列出本层文件名，B 列列出带点的后缀。"/>

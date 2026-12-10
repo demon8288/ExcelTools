@@ -15,6 +15,7 @@ class Verify {
                 return 0;
             }
             app=new X.Application();app.DisplayAlerts=false;
+            if (args.Length == 1 && args[0] == "--remove-hyperlinks") { VerifyHyperlinks.Run(app); return 0; }
             if (args.Length == 1 && args[0] == "--release-sheets") { VerifySheetTools.RunRelease(app); return 0; }
             if (args.Length==2 && args[0]=="--view") { VerifyView.Run(app,Path.GetFullPath(args[1])); return 0; }
             source=app.Workbooks.Open(Path.GetFullPath(args[0]),ReadOnly:true);

@@ -112,6 +112,12 @@ namespace Chage {
                 var wb=app.ActiveWorkbook;
                 if(wb==null)throw new InvalidOperationException("请先打开要处理的工作簿。");
                 switch(control.Id) {
+                    case "removeHyperlinks":
+                        string linkResult = SheetHyperlinks.Remove(app.ActiveSheet as Excel.Worksheet, count =>
+                            MessageBox.Show(owner, "当前工作表中有 " + count + " 处 HYPERLINK 公式。去除链接会将这些公式转为当前计算结果。是否继续？",
+                                "去除超链接", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+                        if (linkResult != null) MessageBox.Show(owner, linkResult, "去除超链接");
+                        break;
                     case "releaseSheets":
                         Operations.RunSheetRelease(wb, Operations.CustomSheetRelease);
                         break;
