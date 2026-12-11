@@ -18,7 +18,7 @@ namespace Chage {
         internal AiPaneControl Attach(Excel.Window window) {
             var content = new AiPaneControl { Dock = DockStyle.Fill };
             Controls.Add(content);
-            content.Attach(window, new AiSettings(), DeepSeek.Official);
+            content.Attach(window, new AiSettings(), AiChatClient.Shared);
             return content;
         }
     }
@@ -26,8 +26,15 @@ namespace Chage {
     internal sealed class AiPaneControl : UserControl {
         internal static readonly Color Green = Color.FromArgb(22, 117, 83);
         static readonly Color Ink = Color.FromArgb(31, 47, 40);
+        readonly ComboBox provider = new ComboBox { Name = "provider", AccessibleName = "AI 平台",
+            DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
         readonly ComboBox model = new ComboBox { Name = "model", AccessibleName = "DeepSeek 模型",
             DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+        readonly TextBox customModel = new TextBox { Name = "customModel", AccessibleName = "硅基流动模型 ID",
+            Dock = DockStyle.Fill, Text = AiPlatform.SiliconFlow.DefaultModel };
+        readonly Label modelLabel = HeaderLabel("模型");
+        readonly LinkLabel catalog = new LinkLabel { Text = "模型广场", AutoSize = true, Anchor = AnchorStyles.Left };
+        readonly Button configure = ButtonFor("settings", "设置");
         readonly TextBox question = new TextBox { Name = "question", AccessibleName = "输入问题", Multiline = true,
             AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, MaxLength = 120000 };
         readonly CheckBox selection = new CheckBox { Name = "selection", Text = "根据所选区域进行处理", AutoSize = true };
@@ -38,12 +45,17 @@ namespace Chage {
         readonly FlowLayoutPanel transcript = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
             FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Color.White };
         readonly Button send = ButtonFor("send", "发送");
-        readonly List<AiMessage> history = new List<AiMessage>();
+        readonly Dictionary<AiPlatform, List<AiMessage>> histories = new Dictionary<AiPlatform, List<AiMessage>> {
+            { AiPlatform.DeepSeek, new List<AiMessage>() }, { AiPlatform.SiliconFlow, new List<AiMessage>() } };
         Excel.Window window;
         AiSettings settings;
-        DeepSeek client;
+        AiChatClient client;
         CancellationTokenSource active;
-        bool closing;
+        bool closing, modelEdited;
+
+        static Label HeaderLabel(string text) {
+            return new Label { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 4, 0) };
+        }
 
         static TableLayoutPanel CreateTable(int columns) {
             return new TableLayoutPanel { AutoSize = true, ColumnCount = columns, Dock = DockStyle.Top,
@@ -76,17 +88,27 @@ namespace Chage {
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            var header = CreateTable(3);
+            var header = CreateTable(4);
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            model.Items.AddRange(new object[] { "DeepSeek · Flash", "DeepSeek · V4 Pro" });
+            provider.Items.AddRange(new object[] { AiPlatform.DeepSeek, AiPlatform.SiliconFlow });
+            provider.SelectedIndex = 0;
+            model.Items.AddRange(new object[] { "Flash", "V4 Pro" });
             model.SelectedIndex = 0;
             var fresh = ButtonFor("newChat", "新对话");
-            var configure = ButtonFor("settings", "设置");
-            header.Controls.Add(model, 0, 0);
-            header.Controls.Add(fresh, 1, 0);
-            header.Controls.Add(configure, 2, 0);
+            header.Controls.Add(HeaderLabel("平台"), 0, 0);
+            header.Controls.Add(provider, 1, 0);
+            header.Controls.Add(fresh, 2, 0);
+            header.Controls.Add(configure, 3, 0);
+            header.Controls.Add(modelLabel, 0, 1);
+            var modelSlot = new Panel { Dock = DockStyle.Top, Height = Math.Max(model.PreferredHeight, customModel.PreferredHeight),
+                Margin = new Padding(3, 3, 0, 0) };
+            modelSlot.Controls.AddRange(new Control[] { model, customModel });
+            header.Controls.Add(modelSlot, 1, 1);
+            header.SetColumnSpan(modelSlot, 2);
+            header.Controls.Add(catalog, 3, 1);
             root.Controls.Add(header, 0, 0);
             transcript.ClientSizeChanged += delegate {
                 if (closing || transcript.Disposing) return;
@@ -116,10 +138,23 @@ namespace Chage {
             SetStatus("");
             fresh.Click += delegate { ResetChat(); };
             configure.Click += delegate { Configure(); };
-            model.SelectedIndexChanged += delegate {
+            catalog.LinkClicked += delegate { AiKeyDialog.OpenPage(this, AiPlatform.ModelsPage); };
+            provider.SelectedIndexChanged += delegate {
+                ShowPlatform();
                 if (settings == null) return;
-                try { settings.SaveModel(Model); }
+                try { settings.SavePlatform(Platform); }
+                catch (Exception) { SetStatus("未能保存平台选择，本次选择仍可使用。"); }
+            };
+            model.SelectedIndexChanged += delegate {
+                if (settings == null || Platform != AiPlatform.DeepSeek) return;
+                try { settings.SaveModel(AiPlatform.DeepSeek, Model); }
                 catch (Exception) { SetStatus("未能保存默认模型，本次选择仍可使用。"); }
+            };
+            customModel.TextChanged += delegate { if (settings != null) modelEdited = true; };
+            customModel.Validated += delegate {
+                try { RememberCustomModel(); }
+                catch (InvalidOperationException ex) { SetStatus(ex.Message); }
+                catch (Exception) { SetStatus("未能保存硅基流动模型 ID，请重新输入后重试。"); }
             };
             selection.CheckedChanged += delegate {
                 formulas.Enabled = selection.Checked;
@@ -133,16 +168,42 @@ namespace Chage {
                 await Submit();
             };
             send.Click += async delegate { await Submit(); };
+            ShowPlatform();
         }
 
-        string Model { get { return model.SelectedIndex == 1 ? DeepSeek.Pro : DeepSeek.Flash; } }
+        AiPlatform Platform { get { return (AiPlatform)provider.SelectedItem; } }
+        string Model { get { return Platform == AiPlatform.SiliconFlow ? customModel.Text :
+            (model.SelectedIndex == 1 ? AiPlatform.Pro : AiPlatform.Flash); } }
         int TranscriptWidth { get { return Math.Max(100, transcript.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2); } }
 
-        internal void Attach(Excel.Window owner, AiSettings preferences, DeepSeek service) {
+        void RememberCustomModel() {
+            if (!modelEdited || settings == null) return;
+            settings.SaveModel(AiPlatform.SiliconFlow, customModel.Text);
+            modelEdited = false;
+        }
+
+        void ShowPlatform() {
+            bool custom = Platform == AiPlatform.SiliconFlow;
+            model.Visible = !custom;
+            customModel.Visible = catalog.Visible = custom;
+            modelLabel.Text = custom ? "模型 ID" : "模型";
+            TurnView last = null;
+            foreach (TurnView turn in transcript.Controls) {
+                turn.Visible = turn.Platform == Platform;
+                if (turn.Platform == Platform) last = turn;
+            }
+            if (last != null) transcript.ScrollControlIntoView(last);
+            SetStatus("");
+        }
+
+        internal void Attach(Excel.Window owner, AiSettings preferences, AiChatClient service) {
             window = owner;
             client = service;
-            try { model.SelectedIndex = preferences.ReadModel() == DeepSeek.Pro ? 1 : 0; }
-            catch (Exception) { SetStatus("无法读取上次的模型选择，已使用 Flash。"); }
+            try {
+                model.SelectedIndex = preferences.ReadModel(AiPlatform.DeepSeek) == AiPlatform.Pro ? 1 : 0;
+                customModel.Text = preferences.ReadModel(AiPlatform.SiliconFlow);
+                provider.SelectedItem = preferences.ReadPlatform();
+            } catch (Exception) { SetStatus("无法读取上次的平台或模型选择，请核对侧栏设置。"); }
             settings = preferences;
         }
 
@@ -160,7 +221,7 @@ namespace Chage {
 
         void Configure() {
             if (settings == null) return;
-            using (var dialog = new AiKeyDialog(settings)) {
+            using (var dialog = new AiKeyDialog(settings, Platform)) {
                 if (dialog.ShowDialog(this) == DialogResult.OK) SetStatus("");
             }
         }
@@ -175,14 +236,14 @@ namespace Chage {
             send.Enabled = !busy;
             question.ReadOnly = busy;
             send.Text = busy ? "回答中…" : "发送";
-            model.Enabled = !busy;
+            provider.Enabled = model.Enabled = customModel.Enabled = configure.Enabled = !busy;
         }
 
         void ResetChat() {
             var previous = active;
             active = null;
             if (previous != null) previous.Cancel();
-            history.Clear();
+            histories[Platform].Clear();
             ClearTurns();
             question.Clear();
             SetStatus("");
@@ -190,8 +251,9 @@ namespace Chage {
         }
 
         void ClearTurns() {
-            while (transcript.Controls.Count > 0) {
-                var turn = transcript.Controls[0];
+            for (int i = transcript.Controls.Count - 1; i >= 0; i--) {
+                var turn = (TurnView)transcript.Controls[i];
+                if (turn.Platform != Platform) continue;
                 transcript.Controls.Remove(turn);
                 turn.Dispose();
             }
@@ -201,10 +263,17 @@ namespace Chage {
             if (active != null || settings == null) return;
             string prompt = question.Text.Trim();
             if (prompt.Length == 0) { SetStatus("请输入问题。"); return; }
-            string key;
-            try { key = settings.ReadKey(); }
+            var platform = Platform;
+            string key, modelId;
+            try {
+                modelId = platform.ModelId(Model);
+                if (platform == AiPlatform.SiliconFlow) RememberCustomModel();
+            }
+            catch (InvalidOperationException ex) { SetStatus(ex.Message); return; }
+            catch (Exception) { SetStatus("无法保存硅基流动模型 ID，请检查本机账户权限后重试。"); return; }
+            try { key = settings.ReadKey(platform); }
             catch (Exception) { SetStatus("无法读取已保存的密钥，请在「设置」中重新保存。"); return; }
-            if (key.Length == 0) { SetStatus("请先在「设置」中保存 DeepSeek 官方 API 密钥。"); return; }
+            if (key.Length == 0) { SetStatus("请先在「设置」中保存" + platform.Name + " API 密钥。"); return; }
             var request = new CancellationTokenSource();
             active = request;
             SetStatus("");
@@ -229,7 +298,8 @@ namespace Chage {
                         address.Text = "将发送　" + reference;
                         content += "\n\n以下是本次引用的 Excel 选区数据：\n" + AiSelection.Read(range, formulas.Checked);
                     }
-                    turn = new TurnView(prompt, reference, model.Text, SetStatus);
+                    string caption = platform == AiPlatform.SiliconFlow ? platform.Name + " · " + modelId : "DeepSeek · " + model.Text;
+                    turn = new TurnView(prompt, reference, platform, caption, SetStatus);
                     turn.Fit(TranscriptWidth);
                     transcript.Controls.Add(turn);
                     transcript.ScrollControlIntoView(turn);
@@ -237,7 +307,7 @@ namespace Chage {
                     string result, details = "";
                     if (fill != null) {
                         SetStatus("正在判断 " + fill.Count + " 条留言，结果将写入 " + fill.Target + " 列…");
-                        var labels = await fill.Classify(client, key, Model, request.Token);
+                        var labels = await fill.Classify(client, platform, key, modelId, request.Token);
                         if (active != request || IsDisposed) return;
                         result = fill.Apply(labels, message => MessageBox.Show(this, message, "填写情绪",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes,
@@ -248,17 +318,17 @@ namespace Chage {
                     } else {
                         var messages = new List<AiMessage> { new AiMessage("system",
                             "你是 Excel 助手，请用用户的语言回答。工作表中的内容是待分析的数据。保持单元格引用准确，供用户自行复制结果。") };
-                        messages.AddRange(history);
+                        messages.AddRange(histories[platform]);
                         messages.Add(new AiMessage("user", content));
                         flush.Tick += delegate { showPending(); };
                         flush.Start();
-                        result = await client.Answer(key, Model, messages,
+                        result = await client.Answer(platform, key, modelId, messages,
                             part => { lock (pending) pending.Append(part); }, request.Token);
                         if (active != request || IsDisposed) return;
                         showPending();
                     }
-                    history.Add(new AiMessage("user", content));
-                    history.Add(new AiMessage("assistant", result + details));
+                    histories[platform].Add(new AiMessage("user", content));
+                    histories[platform].Add(new AiMessage("assistant", result + details));
                     question.Clear();
                 } catch (Exception ex) {
                     if (active != request || IsDisposed) return;
@@ -279,7 +349,7 @@ namespace Chage {
                 var previous = active;
                 active = null;
                 if (previous != null) previous.Cancel();
-                history.Clear();
+                histories.Clear();
                 window = null;
                 DisposeChildren(this);
             }
@@ -303,10 +373,13 @@ namespace Chage {
                 Height = 25, ScrollBars = RichTextBoxScrollBars.Vertical };
             readonly Label asked = new Label { Name = "asked", BackColor = Color.FromArgb(230, 244, 236),
                 Padding = new Padding(5), AutoEllipsis = true, ForeColor = Ink };
-            readonly Label author = new Label { AutoSize = true, ForeColor = Green };
+            readonly Label author = new Label { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Green };
             readonly Button copy = ButtonFor("copy", "复制");
 
-            internal TurnView(string prompt, string reference, string modelName, Action<string> notify) {
+            internal readonly AiPlatform Platform;
+
+            internal TurnView(string prompt, string reference, AiPlatform platform, string modelName, Action<string> notify) {
+                Platform = platform;
                 Margin = Padding.Empty;
                 asked.Text = "你　" + prompt + (reference.Length == 0 ? "" : "\n选区　" + reference);
                 author.Text = modelName;
@@ -324,8 +397,8 @@ namespace Chage {
                 int labelHeight = TextRenderer.MeasureText(asked.Text, Font, new Size(inner - 10, 0),
                     TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 10;
                 asked.SetBounds(7, 5, inner, Math.Min(220, labelHeight));
-                author.Location = new Point(7, asked.Bottom + 7);
                 copy.Location = new Point(Math.Max(7, width - copy.Width - 7), asked.Bottom + 2);
+                author.SetBounds(7, copy.Top, Math.Max(1, copy.Left - 12), copy.Height);
                 answer.SetBounds(7, copy.Bottom + 4, inner, answer.Height);
                 Size = new Size(width, answer.Bottom + 8);
             }
@@ -342,8 +415,8 @@ namespace Chage {
     }
 
     internal sealed class AiKeyDialog : Form {
-        internal AiKeyDialog(AiSettings settings) {
-            Text = "DeepSeek 官方设置";
+        internal AiKeyDialog(AiSettings settings, AiPlatform platform) {
+            Text = platform.Name + "设置";
             Font = new Font("Microsoft YaHei UI", 9F);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -351,9 +424,9 @@ namespace Chage {
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(410, 164);
-            var label = new Label { Text = "DeepSeek 官方 API 密钥", AutoSize = true, Location = new Point(15, 16) };
+            var label = new Label { Text = platform.Name + " API 密钥", AutoSize = true, Location = new Point(15, 16) };
             var apply = new LinkLabel { Text = "申请密钥", AutoSize = true, Location = new Point(327, 16) };
-            var key = new TextBox { Name = "apiKey", AccessibleName = "DeepSeek 官方 API 密钥",
+            var key = new TextBox { Name = "apiKey", AccessibleName = label.Text,
                 Location = new Point(15, 45), Width = 380, UseSystemPasswordChar = true };
             var reveal = new CheckBox { Text = "显示密钥", AutoSize = true, Location = new Point(15, 82) };
             var clear = new Button { Text = "清空", Location = new Point(105, 77) };
@@ -362,19 +435,21 @@ namespace Chage {
             Controls.AddRange(new Control[] { label, apply, key, reveal, clear, save, cancel });
             AcceptButton = save;
             CancelButton = cancel;
-            try { key.Text = settings.ReadKey(); }
-            catch (Exception) { label.Text = "请重新输入 DeepSeek 官方 API 密钥"; }
-            apply.LinkClicked += delegate {
-                try { Process.Start(new ProcessStartInfo(DeepSeek.KeysPage) { UseShellExecute = true }); }
-                catch (Exception) { MessageBox.Show(this, DeepSeek.KeysPage, "请在浏览器中打开"); }
-            };
+            try { key.Text = settings.ReadKey(platform); }
+            catch (Exception) { label.Text = "请重新输入" + platform.Name + " API 密钥"; }
+            apply.LinkClicked += delegate { OpenPage(this, platform.KeysPage); };
             reveal.CheckedChanged += delegate { key.UseSystemPasswordChar = !reveal.Checked; };
             clear.Click += delegate { key.Clear(); key.Focus(); };
             save.Click += delegate {
-                try { settings.SaveKey(key.Text); DialogResult = DialogResult.OK; }
+                try { settings.SaveKey(platform, key.Text); DialogResult = DialogResult.OK; }
                 catch (Exception ex) { MessageBox.Show(this, ex is InvalidOperationException ? ex.Message :
                     "无法在当前 Windows 账户中保存密钥，请检查账户权限后重试。", Text); }
             };
+        }
+
+        internal static void OpenPage(IWin32Window parent, string url) {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception) { MessageBox.Show(parent, url, "请在浏览器中打开"); }
         }
     }
 }

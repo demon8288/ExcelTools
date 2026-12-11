@@ -22,13 +22,16 @@ internal static class VerifyAi {
 
     sealed class FakeChat : HttpMessageHandler {
         internal readonly List<string[]> Conversations = new List<string[]>();
+        internal AiPlatform Platform = AiPlatform.DeepSeek;
+        internal string ExpectedKey = "offline-test-key";
         internal string Model;
         internal HttpStatusCode Status = HttpStatusCode.OK;
         internal bool Timeout;
         internal bool BreakStream;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) {
-            if (request.RequestUri.AbsoluteUri != DeepSeek.Endpoint || request.Headers.Authorization.Parameter != "offline-test-key")
+            if (request.RequestUri.AbsoluteUri != Platform.Endpoint || request.Headers.Authorization.Scheme != "Bearer" ||
+                request.Headers.Authorization.Parameter != ExpectedKey)
                 throw new Exception("模拟请求的目标地址或密钥有误");
             var json = new JavaScriptSerializer();
             var body = (Dictionary<string, object>)json.DeserializeObject(await request.Content.ReadAsStringAsync());
@@ -83,10 +86,10 @@ internal static class VerifyAi {
         Excel.Application app = null;
         Excel.Workbook book = null, otherBook = null;
         try {
-            settings.SaveKey("offline-test-key");
-            using (var reg = Registry.CurrentUser.OpenSubKey(path)) {
+            settings.SaveKey(AiPlatform.DeepSeek, "offline-test-key");
+            using (var reg = Registry.CurrentUser.OpenSubKey(path + @"\DeepSeek")) {
                 var encrypted = (byte[])reg.GetValue("ApiKey");
-                Check(!Encoding.UTF8.GetString(encrypted).Contains("offline-test-key") && settings.ReadKey() == "offline-test-key",
+                Check(!Encoding.UTF8.GetString(encrypted).Contains("offline-test-key") && settings.ReadKey(AiPlatform.DeepSeek) == "offline-test-key",
                     "当前 Windows 账户的密钥加密保存并可重新读取");
             }
             app = new Excel.Application { DisplayAlerts = false };
@@ -127,7 +130,7 @@ internal static class VerifyAi {
             using (var http = new HttpClient(handler))
             using (var form = new Form { ShowInTaskbar = false, Opacity = 0, Width = 410, Height = 600 })
             using (var pane = new AiPaneControl { Dock = DockStyle.Fill }) {
-                var service = new DeepSeek(http, TimeSpan.FromMilliseconds(900));
+                var service = new AiChatClient(http, TimeSpan.FromMilliseconds(900));
                 form.Controls.Add(pane);
                 pane.Attach(window, settings, service);
                 form.Show();
@@ -135,7 +138,7 @@ internal static class VerifyAi {
                 Check(Find<Button>(pane, "newChat").ForeColor.ToArgb() == black && Find<Button>(pane, "settings").ForeColor.ToArgb() == black,
                     "新对话与设置使用纯黑文字");
                 Send(pane, "怎样写完成率公式？");
-                Check(handler.Model == DeepSeek.Flash && handler.Conversations.Last().Last() == "怎样写完成率公式？", "Flash 普通提问仅发送问题");
+                Check(handler.Model == AiPlatform.Flash && handler.Conversations.Last().Last() == "怎样写完成率公式？", "Flash 普通提问仅发送问题");
                 Check(Find<RichTextBox>(pane, "answer").Text == "模拟回答", "流式分片拼接及最终回答");
                 var clipboard = Clipboard.GetDataObject();
                 if (clipboard == null || clipboard.GetFormats(false).Length == 0) {
@@ -151,8 +154,8 @@ internal static class VerifyAi {
                 Send(pane, "结合选区解释");
                 var sent = handler.Conversations.Last();
                 Check(sent.Length == 4 && sent[2] == "模拟回答" && sent[3].Contains("培训反馈!A1:F4") &&
-                    sent[3].Contains("=D2/C2") && !sent[3].Contains("隐藏反馈标记") && handler.Model == DeepSeek.Pro &&
-                    settings.ReadModel() == DeepSeek.Pro, "V4 Pro 追问、地址、公式和模型记忆");
+                    sent[3].Contains("=D2/C2") && !sent[3].Contains("隐藏反馈标记") && handler.Model == AiPlatform.Pro &&
+                    settings.ReadModel(AiPlatform.DeepSeek) == AiPlatform.Pro, "V4 Pro 追问、地址、公式和模型记忆");
                 otherBook = app.Workbooks.Add();
                 ((Excel.Worksheet)otherBook.ActiveSheet).Range["B7"].Select();
                 using (var other = new AiPaneControl { Dock = DockStyle.Fill }) {
@@ -182,10 +185,10 @@ internal static class VerifyAi {
                 Send(pane, "中断测试");
                 Check(Find<Label>(pane, "status").Text.Contains("完整") && handler.Conversations.Last().Length == 2,
                     "中断的回答不进入后续对话");
-                settings.SaveKey("");
+                settings.SaveKey(AiPlatform.DeepSeek, "");
                 int requests = handler.Conversations.Count;
                 Send(pane, "尚无密钥");
-                Check(settings.ReadKey() == "" && requests == handler.Conversations.Count &&
+                Check(settings.ReadKey(AiPlatform.DeepSeek) == "" && requests == handler.Conversations.Count &&
                     Find<Label>(pane, "status").Text.Contains("设置"), "清除密钥及未配置时的提示");
             }
             Console.WriteLine("Excel " + app.Version + "；独立实例，验收程序 " + (Environment.Is64BitProcess ? "64" : "32") + " 位");
@@ -193,7 +196,7 @@ internal static class VerifyAi {
             if (otherBook != null) otherBook.Close(false);
             if (book != null) book.Close(false);
             if (app != null) app.Quit();
-            Registry.CurrentUser.DeleteSubKey(path, false);
+            Registry.CurrentUser.DeleteSubKeyTree(path, false);
         }
     }
 
@@ -287,8 +290,89 @@ internal static class VerifyAi {
         }
     }
 
+    internal static void Platforms() {
+        var official = AiPlatform.DeepSeek;
+        var silicon = AiPlatform.SiliconFlow;
+        string path = @"Software\Chage\VerifyAiPlatforms-" + Guid.NewGuid().ToString("N");
+        var settings = new AiSettings(path);
+        try {
+            settings.SaveKey(official, "offline-test-key");
+            settings.SaveModel(official, AiPlatform.Pro);
+            byte[] legacy;
+            using (var reg = Registry.CurrentUser.OpenSubKey(path + @"\DeepSeek"))
+                legacy = (byte[])reg.GetValue("ApiKey");
+            Check(settings.ReadPlatform() == official && settings.ReadKey(silicon) == "",
+                "沿用旧版 DeepSeek 配置，未配置的硅基流动没有密钥");
+            using (var handler = new FakeChat())
+            using (var http = new HttpClient(handler))
+            using (var form = new Form { ShowInTaskbar = false, Width = 365, Height = 600, Opacity = 0 })
+            using (var pane = new AiPaneControl { Dock = DockStyle.Fill }) {
+                form.Controls.Add(pane);
+                pane.Attach(null, settings, new AiChatClient(http));
+                form.Show();
+                var provider = Find<ComboBox>(pane, "provider");
+                var id = Find<TextBox>(pane, "customModel");
+                var status = Find<Label>(pane, "status");
+                Check(provider.SelectedItem == official && Find<ComboBox>(pane, "model").SelectedIndex == 1, "升级后保留官方模型选择");
+                Send(pane, "仅官方平台的旧话题");
+                provider.SelectedItem = silicon;
+                Send(pane, "新平台没有密钥");
+                Check(handler.Conversations.Count == 1 && status.Text.Contains("硅基流动") && id.Visible &&
+                    id.Text == "deepseek-ai/DeepSeek-V4.1-Flash",
+                    "切换平台展示可编辑模型 ID，缺少该平台密钥时不发送");
+                settings.SaveKey(silicon, "offline-silicon-only");
+                using (var dialog = new AiKeyDialog(settings, silicon)) {
+                    var keyBox = Find<TextBox>(dialog, "apiKey");
+                    Check(keyBox.UseSystemPasswordChar && keyBox.Text == "offline-silicon-only", "设置窗口仅展示当前平台的遮罩密钥");
+                }
+                using (var reg = Registry.CurrentUser.OpenSubKey(path + @"\SiliconFlow"))
+                    Check(!Encoding.UTF8.GetString((byte[])reg.GetValue("ApiKey")).Contains("offline-silicon-only"), "硅基流动密钥在独立配置中加密保存");
+                const string typed = "Pro/Example-Lab/Chat.Future-2.1";
+                id.Text = "  " + typed + "  ";
+                handler.Platform = silicon;
+                handler.ExpectedKey = "offline-silicon-only";
+                Send(pane, "硅基流动首题");
+                Check(handler.Model == typed && settings.ReadModel(silicon) == typed && handler.Conversations.Last().Length == 2,
+                    "自定义 ID 保留前缀及大小写，硅基流动只收到自己的密钥与对话");
+                Send(pane, "继续硅基流动的话题");
+                Check(handler.Conversations.Last()[1] == "硅基流动首题" && new AiSettings(path).ReadPlatform() == silicon,
+                    "硅基流动可以追问，下一次打开时记住平台");
+                int sent = handler.Conversations.Count;
+                foreach (string invalid in new[] { "", "two words", "https://example.com/model", "sk-fake-value" }) {
+                    id.Text = invalid;
+                    Send(pane, "检查模型 ID");
+                    Check(handler.Conversations.Count == sent && status.Text.Contains("模型 ID"), "无效模型输入在本地提示");
+                }
+                id.Text = typed;
+                handler.Status = HttpStatusCode.BadRequest;
+                Send(pane, "模型不存在");
+                Check(status.Text.Contains("硅基流动") && status.Text.Contains("模型 ID"), "模型不可用时提示核对模型广场");
+                handler.Status = HttpStatusCode.Unauthorized;
+                Send(pane, "错误的硅基流动密钥");
+                Check(status.Text.Contains("硅基流动密钥无效"), "无效密钥提示指向当前平台");
+                handler.Status = HttpStatusCode.OK;
+                provider.SelectedItem = official;
+                handler.Platform = official;
+                handler.ExpectedKey = "offline-test-key";
+                Send(pane, "继续官方的话题");
+                string[] resumed = handler.Conversations.Last();
+                Check(handler.Model == AiPlatform.Pro && resumed.Length == 4 && resumed[1] == "仅官方平台的旧话题",
+                    "切回 DeepSeek 恢复其原有模型和对话");
+                provider.SelectedItem = silicon;
+                Find<Button>(pane, "newChat").PerformClick();
+                Check(!pane.Controls.Find("answer", true).Any(c => c.Visible), "新对话清除当前平台记录");
+                provider.SelectedItem = official;
+                Check(pane.Controls.Find("answer", true).Any(c => c.Visible), "另一个平台的回答仍可查看");
+            }
+            settings.SaveKey(silicon, "");
+            using (var reg = Registry.CurrentUser.OpenSubKey(path + @"\DeepSeek"))
+                Check(legacy.SequenceEqual((byte[])reg.GetValue("ApiKey")) && settings.ReadKey(official) == "offline-test-key" &&
+                    settings.ReadKey(silicon) == "", "清除硅基流动密钥不影响既有 DeepSeek 密钥");
+        } finally { Registry.CurrentUser.DeleteSubKeyTree(path, false); }
+    }
+
     internal static int Live() {
-        string key = new AiSettings().ReadKey();
+        string key = new AiSettings().ReadKey(AiPlatform.DeepSeek);
         if (String.IsNullOrWhiteSpace(key)) key = Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY");
         if (String.IsNullOrWhiteSpace(key)) key = Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY", EnvironmentVariableTarget.User);
         if (String.IsNullOrWhiteSpace(key)) {
@@ -296,9 +380,9 @@ internal static class VerifyAi {
             return 2;
         }
         int failures = 0;
-        foreach (string model in new[] { DeepSeek.Flash, DeepSeek.Pro }) {
+        foreach (string model in new[] { AiPlatform.Flash, AiPlatform.Pro }) {
             try {
-                string result = DeepSeek.Official.Answer(key, model, new[] { new AiMessage("user", "请只回复 OK。") },
+                string result = AiChatClient.Shared.Answer(AiPlatform.DeepSeek, key, model, new[] { new AiMessage("user", "请只回复 OK。") },
                     unused => { }, CancellationToken.None).GetAwaiter().GetResult();
                 Check(result.Trim().Length > 0, "官方联网问答 " + model);
             } catch (Exception ex) { Console.WriteLine(model + " 实测失败：" + ex.Message); failures++; }
