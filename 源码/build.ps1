@@ -17,7 +17,7 @@ $icons=foreach($button in $ribbon.SelectNodes("//*[@getImage='Icon']")){
         '/resource:'+$icon.FullName+','+$name
     }
 }
-$cards=foreach($name in 'official.png','contact.jpg','group.jpg'){
+$cards=foreach($name in 'official.png','contact.jpg','group.jpg','wechat-pay.png','alipay.png'){
     $card=Get-Item -LiteralPath (Join-Path '素材/关于查哥' $name)
     '/resource:'+$card.FullName+',about.'+$name
 }

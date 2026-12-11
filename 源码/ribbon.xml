@@ -33,6 +33,7 @@
       <button id="contactChage" size="large" label="联系查哥" getImage="Icon" onAction="Click" screentip="联系查哥" supertip="显示查哥的微信二维码。"/>
       <button id="qqGroup" size="large" label="加入QQ群" getImage="Icon" onAction="Click" screentip="加入QQ群" supertip="显示群二维码，用手机 QQ 扫一扫加入群聊。"/>
       <button id="chageHome" size="large" label="查哥主页" getImage="Icon" onAction="Click" screentip="打开查哥主页" supertip="用默认浏览器打开 www.claioffice.com。"/>
+      <button id="donate" size="large" label="自愿捐赠" getImage="Icon" onAction="Click" screentip="自愿捐赠" supertip="查看微信和支付宝收款码，自愿支持查哥工具箱。"/>
     </group>
     <group id="chageVersion" getLabel="VersionLabel">
       <button id="checkUpdates" size="large" getLabel="UpdateLabel" getImage="Icon" onAction="Click" screentip="检查更新" supertip="查看最新正式版。如果有新版，可以打开下载页。"/>

@@ -84,6 +84,7 @@ namespace Chage {
                     case "officialAccount": ShowQr(owner,"关注公众号","official.png"); return;
                     case "contactChage": ShowQr(owner,"联系查哥","contact.jpg"); return;
                     case "qqGroup": ShowQr(owner,"加入QQ群","group.jpg"); return;
+                    case "donate": ShowDonation(owner); return;
                     case "chageHome":
                         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.claioffice.com/") { UseShellExecute=true });
                         return;
@@ -178,6 +179,44 @@ namespace Chage {
                     form.ShowDialog(owner);
                 }
             }catch(Exception ex){MessageBox.Show(owner,ex.Message,"查哥工具箱",MessageBoxButtons.OK,MessageBoxIcon.Information);}
+        }
+        static void ShowDonation(IWin32Window owner) {
+            var assembly = typeof(Ribbon).Assembly;
+            using (var wechatStream = assembly.GetManifestResourceStream("about.wechat-pay.png"))
+            using (var alipayStream = assembly.GetManifestResourceStream("about.alipay.png"))
+            using (var wechat = Image.FromStream(wechatStream))
+            using (var alipay = Image.FromStream(alipayStream))
+            using (var dialog = new Form {
+                Text = "自愿捐赠 · 查哥工具箱", StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog, ShowInTaskbar = false,
+                MaximizeBox = false, MinimizeBox = false, ShowIcon = false, KeyPreview = true,
+                AutoScaleMode = AutoScaleMode.None, BackColor = Color.White
+            }) {
+                const int codeSize = 150;
+                const int margin = 20;
+                int labelHeight = TextRenderer.MeasureText("微信支付", dialog.Font).Height + 4;
+                int imageTop = margin + labelHeight + margin;
+                dialog.ClientSize = new Size(2 * codeSize + 4 * margin, imageTop + codeSize + margin);
+                var codes = new[] {
+                    new { Label = "微信支付", Image = wechat },
+                    new { Label = "支付宝", Image = alipay }
+                };
+                int left = margin;
+                foreach (var code in codes) {
+                    dialog.Controls.Add(new Label {
+                        Text = code.Label, Bounds = new Rectangle(left, margin, codeSize, labelHeight),
+                        TextAlign = ContentAlignment.MiddleCenter
+                    });
+                    dialog.Controls.Add(new PictureBox {
+                        Image = code.Image, Bounds = new Rectangle(left, imageTop, codeSize, codeSize),
+                        SizeMode = PictureBoxSizeMode.Normal, AccessibleName = code.Label + "收款码",
+                        AccessibleRole = AccessibleRole.Graphic
+                    });
+                    left += codeSize + 2 * margin;
+                }
+                dialog.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Escape) dialog.Close(); };
+                dialog.ShowDialog(owner);
+            }
         }
         static void ShowQr(IWin32Window owner, string title, string file) {
             using (var stream = typeof(Ribbon).Assembly.GetManifestResourceStream("about." + file))

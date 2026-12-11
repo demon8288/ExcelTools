@@ -33,7 +33,16 @@ def icon(kind, size):
         ImageDraw.Draw(mask).ellipse((0, 0, avatar.width-1, avatar.height-1), fill=255)
         avatar.putalpha(mask)
         return avatar.resize((size, size), Image.Resampling.LANCZOS)
-    if kind == 'checkUpdates':
+    if kind == 'donate':
+        k = size / 32
+        # Heart above an open hand.
+        heart = [(16,17), (7,9), (7,6), (9,3), (13,3), (16,6),
+                 (19,3), (23,3), (25,6), (25,9)]
+        poly([(x*k, y*k) for x, y in heart], GREEN)
+        hand = [(3,22), (8,18), (12,18), (17,21), (21,21), (22,23),
+                (27,19), (30,20), (30,22), (20,29), (12,29), (3,26)]
+        poly([(x*k, y*k) for x, y in hand], MINT, INK, 1.5*k)
+    elif kind == 'checkUpdates':
         k = size / 32
         draw.arc(pts([(4*k, 4*k), (28*k, 28*k)]), 40, 325, fill=GREEN, width=round(3*k*scale))
         poly([(28*k, 4*k), (28*k, 13*k), (20*k, 12*k)], GREEN)
@@ -182,7 +191,7 @@ names += [('removeHyperlinks','去除超链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
 names += [('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
 names += [('officialAccount','关注公众号'),('contactChage','联系查哥'),('qqGroup','加入QQ群'),('chageHome','查哥主页')]
-names += [('checkUpdates','检查更新')]
+names += [('donate','自愿捐赠'),('checkUpdates','检查更新')]
 for key,_ in names:
     for size in (16,32):
         icon(key,size).save(OUT/f'{key}-{size}.png')
