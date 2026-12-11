@@ -259,7 +259,30 @@ namespace Chage {
             }
         }
 
-        async Task Submit() {
+        // Excel can replace the ambient synchronization context between two sends.
+        // Keep every continuation that touches WinForms or Excel on this pane's STA.
+        readonly PaneContext paneContext = new PaneContext();
+        sealed class PaneContext : SynchronizationContext {
+            readonly WindowsFormsSynchronizationContext dispatcher = new WindowsFormsSynchronizationContext();
+
+            public override void Post(SendOrPostCallback callback, object state) {
+                dispatcher.Post(delegate { Invoke(callback, state); }, null);
+            }
+
+            internal void Invoke(SendOrPostCallback callback, object state) {
+                var previous = Current;
+                try { SetSynchronizationContext(this); callback(state); }
+                finally { SetSynchronizationContext(previous); }
+            }
+        }
+
+        Task Submit() {
+            Task task = null;
+            paneContext.Invoke(delegate { task = SubmitOnPane(); }, null);
+            return task;
+        }
+
+        async Task SubmitOnPane() {
             if (active != null || settings == null) return;
             string prompt = question.Text.Trim();
             if (prompt.Length == 0) { SetStatus("请输入问题。"); return; }
@@ -288,36 +311,45 @@ namespace Chage {
                 };
                 try {
                     string content = prompt, reference = "";
-                    var fill = AiSentimentFill.Parse(prompt);
+                    var originalSheet = window == null ? null : window.ActiveSheet as Excel.Worksheet;
+                    var range = selection.Checked ? SelectedRange() : null;
+                    bool includeFormulas = formulas.Checked;
+                    SetBusy(true);
+                    SetStatus("正在理解指令…");
+                    var command = await AiWriteRequest.Resolve(prompt, AiSelection.SingleColumn(range), originalSheet == null ? null : originalSheet.Name,
+                        client, platform, key, modelId, request.Token);
+                    if (active != request || IsDisposed) return;
+                    var fill = command == null ? null : new AiSentimentFill(command);
                     if (fill != null) {
-                        fill.Prepare(window, selection.Checked ? SelectedRange() : null);
+                        if (!AiSentimentFill.IsCurrentSheet(window, originalSheet))
+                            throw new InvalidOperationException("工作表已切换。请回到原工作表重新发送。");
+                        fill.Prepare(window, range);
                         reference = fill.SourceAddress;
-                    } else if (selection.Checked) {
-                        Excel.Range range = SelectedRange();
+                    } else if (range != null) {
                         reference = AiSelection.Describe(range);
                         address.Text = "将发送　" + reference;
-                        content += "\n\n以下是本次引用的 Excel 选区数据：\n" + AiSelection.Read(range, formulas.Checked);
+                        content += "\n\n以下是本次引用的 Excel 选区数据：\n" + AiSelection.Read(range, includeFormulas);
                     }
                     string caption = platform == AiPlatform.SiliconFlow ? platform.Name + " · " + modelId : "DeepSeek · " + model.Text;
                     turn = new TurnView(prompt, reference, platform, caption, SetStatus);
                     turn.Fit(TranscriptWidth);
                     transcript.Controls.Add(turn);
                     transcript.ScrollControlIntoView(turn);
-                    SetBusy(true);
+                    SetStatus("");
                     string result, details = "";
                     if (fill != null) {
-                        SetStatus("正在判断 " + fill.Count + " 条留言，结果将写入 " + fill.Target + " 列…");
+                        SetStatus("正在处理 " + fill.Count + " 行，结果将写入 " + fill.Target + " 列…");
                         var labels = await fill.Classify(client, platform, key, modelId, request.Token);
                         if (active != request || IsDisposed) return;
-                        result = fill.Apply(labels, message => MessageBox.Show(this, message, "填写情绪",
+                        result = fill.Apply(labels, message => MessageBox.Show(this, message, "写入工作表",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes,
                             request.Token);
                         turn.Append(result);
-                        details = "\n逐行判断（行号、留言、标签）\n" + fill.JudgmentsForHistory(labels);
+                        details = "\n逐行处理结果（源行号、原文、结果）\n" + fill.JudgmentsForHistory(labels);
                         SetStatus("");
                     } else {
                         var messages = new List<AiMessage> { new AiMessage("system",
-                            "你是 Excel 助手，请用用户的语言回答。工作表中的内容是待分析的数据。保持单元格引用准确，供用户自行复制结果。") };
+                            "你是 Excel 助手，请用用户的语言回答。工作表中的内容是待分析的数据。保持单元格引用准确。当前为问答，不要声称已修改工作表。") };
                         messages.AddRange(histories[platform]);
                         messages.Add(new AiMessage("user", content));
                         flush.Tick += delegate { showPending(); };

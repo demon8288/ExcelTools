@@ -28,6 +28,7 @@ internal static class VerifyAi {
         internal HttpStatusCode Status = HttpStatusCode.OK;
         internal bool Timeout;
         internal bool BreakStream;
+        internal Func<string[], string> Reply;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) {
             if (request.RequestUri.AbsoluteUri != Platform.Endpoint || request.Headers.Authorization.Scheme != "Bearer" ||
@@ -40,6 +41,11 @@ internal static class VerifyAi {
             Conversations.Add(((object[])body["messages"]).Cast<Dictionary<string, object>>()
                 .Select(m => (string)m["content"]).ToArray());
             await Task.Delay(Timeout ? 30000 : 20, token).ConfigureAwait(false);
+            if (Reply != null) {
+                string reply = Reply(Conversations.Last());
+                string packet = json.Serialize(new { choices = new[] { new { delta = new { content = reply }, finish_reason = "stop" } } });
+                return new HttpResponseMessage(Status) { Content = new StringContent("data: " + packet + "\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream") };
+            }
             string events = ": keepalive\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"内部片段\"}}]}\n\n" +
                 "data: {\"choices\":[{\"delta\":{\"content\":\"模拟\"}}]}\n\n" +
                 "data: {\"choices\":[{\"delta\":{\"content\":\"回答\"},\"finish_reason\":\"stop\"}]}\n\n";
@@ -206,19 +212,31 @@ internal static class VerifyAi {
         throw new Exception("验收应当拦截此操作：" + reason);
     }
 
+    static AiWriteRequest TestPlan(string prompt, string source, string target, params string[] categories) {
+        string plan = new JavaScriptSerializer().Serialize(new { action = "fill", source, target, labels = categories });
+        return AiWriteRequest.FromAnswer(prompt, null, AiWriteRequest.References(prompt), plan);
+    }
+
     internal static void Fill() {
         const string instruction = "根据 AA 列的留言，把情绪写入 AB 列";
-        var fill = AiSentimentFill.Parse(instruction);
-        Check(fill != null && fill.Source == "AA" && fill.Target == "AB" &&
-            AiSentimentFill.Parse("请把 ａ 列留言的情绪填到 ｂ 列。") != null, "直接指令支持不同列标、全角字母和常用措辞");
-        Check(AiSentimentFill.Parse("请解释怎么根据 A 列的留言，把情绪写入 B 列") == null &&
-            AiSentimentFill.Parse("根据A列的留言不要把情绪写入B列") == null &&
-            AiSentimentFill.Parse("根据A列的留言，把情绪写入B列和C列") == null &&
-            AiSentimentFill.Parse("逐行判断所选留言的情绪。按原顺序输出 6 行。") == null, "咨询、否定、多目标和普通分析不触发写入");
-        Rejected(() => AiSentimentFill.Parse("根据A列的留言，把情绪写入A列"), "相同");
-        Rejected(() => AiSentimentFill.Parse("根据A列的留言，把情绪写入XFE列"), "XFD");
+        var fill = new AiSentimentFill(TestPlan(instruction, "AA", "AB"));
+        Check(fill.Source == "AA" && fill.Target == "AB" &&
+            TestPlan("请把 ａ 列留言的情绪填到 ｂ 列。", "A", "B") != null, "直接指令支持不同列标和全角字母");
+        Check(TestPlan("请解释怎么根据 A 列的留言，把情绪写入 B 列", "A", "B") == null &&
+            TestPlan("根据A列的留言不要把情绪写入B列", "A", "B") == null, "咨询和明确否定不写入");
+        Rejected(() => TestPlan(instruction, "AA", "AC"), "明确");
+        Rejected(() => TestPlan("根据A列的留言，把情绪写入B列和C列", "A", "B"), "一个目标列");
+        Rejected(() => TestPlan("A2的处理结果写到Other!C4", "A2", "C4"), "指定的工作表");
+        Check(TestPlan("根据A的内容，把结论放到B", "A", "B") != null, "省略列字仍能识别地址");
+        Rejected(() => TestPlan("根据A列的留言，把情绪写入A列", "A", "A"), "相同");
+        Rejected(() => TestPlan("根据A列的留言，把情绪写入XFE列", "A", "XFE"), "XFD");
+        var labelsForTest = new[] { "正面", "负面", "中立" };
         foreach (string bad in new[] { "[]", "[[8,\"中立\"]]", "[[2,\"=1+1\"]]", "[[2,\"正面\"],[2,\"负面\"]]" })
-            Rejected(() => AiSentimentFill.ReadLabels(bad, new[] { 2 }), "不匹配");
+            Rejected(() => AiSentimentFill.ReadLabels(bad, new[] { 2 }, labelsForTest), "不匹配");
+        var custom = TestPlan("看 A2:A7 的内容，请在 C10:C15 分别标上‘甲类’或‘乙类’", "A2:A7", "C10:C15", "甲类", "乙类");
+        Check(custom.Source.First == 2 && custom.Target.First == 10 && custom.Target.Last == 15 && custom.Labels.Length == 2, "自定义类别与指定目标范围");
+        Rejected(() => AiSentimentFill.ReadLabels("[[2,\"旧类别\"]]", new[] { 2 }, custom.Labels), "不匹配");
+        Rejected(() => TestPlan(instruction, "AA", "AB", "未要求的标签"), "分类名称");
 
         Excel.Application app = null;
         Excel.Workbook book = null;
@@ -234,7 +252,7 @@ internal static class VerifyAi {
             sheet.Range["AA3"].EntireRow.Hidden = true;
             fill.Prepare(window, null);
             Check(fill.Count == 4, "只读取可见非空留言，跳过表头");
-            var labels = AiSentimentFill.ReadLabels("[[7,\"正面\"],[6,\"中立\"],[4,\"负面\"],[2,\"负面\"]]", new[] { 2, 4, 6, 7 });
+            var labels = AiSentimentFill.ReadLabels("[[7,\"正面\"],[6,\"中立\"],[4,\"负面\"],[2,\"负面\"]]", new[] { 2, 4, 6, 7 }, labelsForTest);
             string note = fill.Apply(labels, message => false, CancellationToken.None);
             Check(note.Contains("写入 2 条") && (string)sheet.Range["AB2"].Value2 == "负面" &&
                 (string)sheet.Range["AB6"].Value2 == "中立" && (string)sheet.Range["AB1"].Value2 == "情绪" &&
@@ -269,7 +287,7 @@ internal static class VerifyAi {
                 Type.Missing, Excel.XlYesNoGuess.xlYes);
             table.ShowTotals = true;
             table.Range.AutoFilter(1, "<>排除这条");
-            var normal = AiSentimentFill.Parse("根据A列的留言，把情绪写入B列");
+            var normal = new AiSentimentFill(TestPlan("根据A列的留言，把情绪写入B列", "A", "B"));
             normal.Prepare(window, null);
             Check(normal.Count == 3, "识别结果列表头及结构化表格，跳过汇总行和筛掉的留言");
             normal.Apply(new Dictionary<int, string> { { 2, "中立" }, { 4, "正面" }, { 6, "正面" } },
@@ -281,12 +299,65 @@ internal static class VerifyAi {
             try { fill.Apply(new Dictionary<int, string> { { 2, "负面" } }, message => true, new CancellationToken(true)); }
             catch (OperationCanceledException) { }
             Check(sheet.Range["AB2"].Value2 == null, "取消后不写入");
+            var offsetFill = new AiSentimentFill(TestPlan("将AA2:AA4的原话整理后写到AC10:AC12", "AA2:AA4", "AC10:AC12"));
+            offsetFill.Prepare(window, null);
+            offsetFill.Apply(new Dictionary<int, string> { { 2, "=1+1" }, { 4, "001" } }, message => true, CancellationToken.None);
+            Check((string)sheet.Range["AC10"].Value2 == "=1+1" && !(bool)sheet.Range["AC10"].HasFormula &&
+                sheet.Range["AC11"].Value2 == null && (string)sheet.Range["AC12"].Value2 == "001",
+                "文本按指定起点写入，保留筛选间隔、前导零和等号原文");
+            Rejected(() => new AiSentimentFill(TestPlan("将AA2:AA4的原话写入AC20", "AA2:AA4", "AC20")).Prepare(window, null), "容纳不下");
+            RepeatedWrite(window, sheet);
             sheet.Protect();
             Rejected(() => fill.Apply(new Dictionary<int, string> { { 2, "负面" } }, message => true, CancellationToken.None), "受保护");
             Check(sheet.Range["AB2"].Value2 == null, "受保护的结果格未被修改");
         } finally {
             if (book != null) book.Close(false);
             if (app != null) app.Quit();
+        }
+    }
+
+    static void RepeatedWrite(Excel.Window window, Excel.Worksheet sheet) {
+        string path = @"Software\Chage\VerifyWrite-" + Guid.NewGuid().ToString("N");
+        var settings = new AiSettings(path);
+        var json = new JavaScriptSerializer();
+        var previous = SynchronizationContext.Current;
+        try {
+            settings.SaveKey(AiPlatform.DeepSeek, "offline-test-key");
+            using (var handler = new FakeChat())
+            using (var http = new HttpClient(handler))
+            using (var form = new Form { ShowInTaskbar = false, Opacity = 0 })
+            using (var pane = new AiPaneControl { Dock = DockStyle.Fill }) {
+                form.Controls.Add(pane);
+                pane.Attach(window, settings, new AiChatClient(http));
+                sheet.Range["Z20:Z21"].Value2 = new object[,] { { "样本甲" }, { "样本乙" } };
+                sheet.Range["Z20:Z21"].Select();
+                form.Show();
+                Find<CheckBox>(pane, "selection").Checked = true;
+                for (int i = 0; i < 2; i++) {
+                    string[] labels = i == 0 ? new[] { "甲类", "乙类" } : new[] { "第一组", "第二组" };
+                    string destination = i == 0 ? "AE30:AE31" : "AF40:AF41";
+                    string prompt = "请按所选原文用“" + labels[0] + "”或“" + labels[1] + "”标注，结果放到" + destination;
+                    handler.Reply = messages => {
+                        var data = (Dictionary<string, object>)json.DeserializeObject(messages.Last());
+                        if (messages.Length != 2 || !Object.Equals(data["instruction"], prompt)) throw new Exception("混入了其他轮次的指令");
+                        if (data.ContainsKey("references"))
+                            return json.Serialize(new { action = "fill", source = "selection", target = destination, labels });
+                        if (!((object[])data["labels"]).Cast<string>().SequenceEqual(labels)) throw new Exception("没有沿用当前指令的分类");
+                        return json.Serialize(((object[])data["rows"]).Cast<object[]>().Select(r =>
+                            new object[] { r[0], Object.Equals(r[1], "样本甲") ? labels[0] : labels[1] }).ToArray());
+                    };
+                    if (i == 1) sheet.Range["Z20:Z21"].Value2 = new object[,] { { "样本乙" }, { "样本甲" } };
+                    SynchronizationContext.SetSynchronizationContext(new SynchronizationContext());
+                    Send(pane, prompt);
+                    Check(Find<TextBox>(pane, "question").Text.Length == 0 &&
+                        (string)sheet.Range[destination.Split(':')[0]].Value2 == labels[i] &&
+                        (string)sheet.Range[destination.Split(':')[1]].Value2 == labels[1 - i],
+                        "换用 Office 线程上下文后仍按本轮标签、原文与地址写入");
+                }
+            }
+        } finally {
+            SynchronizationContext.SetSynchronizationContext(previous);
+            Registry.CurrentUser.DeleteSubKeyTree(path, false);
         }
     }
 

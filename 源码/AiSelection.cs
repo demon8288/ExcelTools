@@ -16,6 +16,14 @@ namespace Chage {
             return range.Worksheet.Name + "!" + range.get_Address(false, false, Excel.XlReferenceStyle.xlA1, false);
         }
 
+        internal static string SingleColumn(Excel.Range range) {
+            if (range == null) return null;
+            int column = range.Column;
+            foreach (Excel.Range area in range.Areas)
+                if (area.Column != column || area.Columns.Count != 1) return null;
+            return ColumnName(column);
+        }
+
         static string ColumnName(int column) {
             string name = "";
             while (column > 0) {
