@@ -361,6 +361,94 @@ internal static class VerifyAi {
         }
     }
 
+    static AiWriteRequest CalculationPlan(string prompt, string target, string expression, bool valuesOnly = false, string selection = null) {
+        var answer = new JavaScriptSerializer().Serialize(new { action = "calculate", target, expression, valuesOnly });
+        return AiWriteRequest.FromAnswer(prompt, null, AiWriteRequest.References(prompt), answer, "验收", selection);
+    }
+
+    internal static void Calculations() {
+        const string task = "G3:G6 是收入，H3:H6 是成本，差额乘以 1.1 后填到 K8:K11。";
+        var command = CalculationPlan(task, "K8:K11", "(G-H)*1.1");
+        Check(CalculationPlan(task, "K", "G-H").Target.First == 8, "模型简写列标时仍使用用户指定的目标范围");
+        Rejected(() => CalculationPlan(task, "K12:K15", "G-H"), "明确");
+        Check(command.Calculation.FormulaAt(4) == "=(G4-H4)*1.1", "根据列和实际源行生成四则算式");
+        Check(CalculationPlan(task + "首行用G3和H3。", "K8:K11", "(G3-H3)*1.1").Calculation.FormulaAt(5) ==
+            "=(G5-H5)*1.1", "可结合首行引用和明确的输入范围");
+        Check(CalculationPlan("把G3:H6每行两数相加，写到J3:J6", "J3:J6", "G+H").Calculation.Inputs.Count == 2,
+            "识别一个矩形输入中的两列");
+        Check(CalculationPlan("所选两列相乘填入K8:K11", "K8:K11", "G*H", false, "G3:H6").Calculation.Driver.First == 3,
+            "只给出目标时，输入限定为当前选区");
+        Check(CalculationPlan("G3:G6 的金额乘以 H1 的统一系数，填入 K8:K11", "K8:K11", "G*H").Calculation.FormulaAt(5) == "=G5*H1",
+            "统一系数始终引用同一个单元格");
+        Rejected(() => CalculationPlan(task, "K8:K11", "G+H+Z"), "之外");
+        Rejected(() => CalculationPlan(task, "K8:K11", "K+H"), "结果列");
+        Rejected(() => CalculationPlan(task, "K8:K11", "G+H)"), "算式");
+        Rejected(() => CalculationPlan(task, "K8:K11", "G*2"), "没有用到");
+        Rejected(() => CalculationPlan("G3:G7 与 H3:H4 相乘，写到K1:K5", "K1:K5", "G*H"), "行数不同");
+
+        Excel.Application app = null;
+        Excel.Workbook book = null;
+        try {
+            app = new Excel.Application { DisplayAlerts = false };
+            book = app.Workbooks.Add();
+            var sheet = (Excel.Worksheet)book.Worksheets[1];
+            var window = book.Windows[1];
+            sheet.Range["G3:H6"].Value2 = new object[,] { { 9, 4 }, { 7, 2 }, { 0, -2 }, { 15, 3 } };
+            Func<string, bool> noPrompt = message => { throw new Exception("空白目标不应确认"); };
+            var fill = new AiSentimentFill(command);
+            fill.Prepare(window, null);
+            string summary = fill.ApplyCalculation(noPrompt, CancellationToken.None);
+            Check(summary.Contains("写入 4 条") && (string)sheet.Range["K8"].Formula == "=(G3-H3)*1.1" &&
+                (double)sheet.Range["K10"].Value2 == 2 * 1.1, "偏移目标、零和负数参与真实 Excel 计算");
+            fill.Prepare(window, null);
+            Check(fill.ApplyCalculation(noPrompt, CancellationToken.None).Contains("写入 0 条"), "相同公式可重复运行");
+            sheet.Range["K8"].Formula = "=1+8"; sheet.Range["K9"].Value2 = 18; sheet.Range["K11"].ClearContents();
+            fill.Prepare(window, null);
+            fill.ApplyCalculation(message => false, CancellationToken.None);
+            Check((string)sheet.Range["K8"].Formula == "=1+8" && (double)sheet.Range["K9"].Value2 == 18 &&
+                (bool)sheet.Range["K11"].HasFormula, "拒绝覆盖时保留已有公式和常量，仅填空白");
+            fill.Prepare(window, null);
+            fill.ApplyCalculation(message => true, CancellationToken.None);
+            Check((string)sheet.Range["K8"].Formula == "=(G3-H3)*1.1" && (bool)sheet.Range["K9"].HasFormula,
+                "同意覆盖后可更新旧算式");
+            Rejected(() => fill.Prepare(window, sheet.Range["G3:G6"]), "没有包含计算所需");
+            sheet.Range["G4"].EntireRow.Hidden = true;
+            var selected = new AiSentimentFill(CalculationPlan("G3:G6乘H3:H6，数值填入M3:M6", "M3:M6", "G*H", true));
+            selected.Prepare(window, sheet.Range["G4:H6"]);
+            selected.ApplyCalculation(noPrompt, CancellationToken.None);
+            Check(sheet.Range["M3"].Value2 == null && sheet.Range["M4"].Value2 == null &&
+                (double)sheet.Range["M5"].Value2 == 0 && !(bool)sheet.Range["M6"].HasFormula, "只在勾选范围内对可见行写入数字");
+            sheet.Range["G4"].EntireRow.Hidden = false;
+            selected.Prepare(window, sheet.Range["G3:H6"]);
+            sheet.Range["H6"].Value2 = 0;
+            Rejected(() => selected.ApplyCalculation(message => true, CancellationToken.None), "已变化");
+            var divide = new AiSentimentFill(CalculationPlan("G3:G6 除以 H3:H6 写到 N3:N6", "N3:N6", "G/H"));
+            Rejected(() => divide.Prepare(window, null), "第 6 行");
+            Check(sheet.Range["N3"].Value2 == null && sheet.Range["N6"].Value2 == null, "后续行算式出错时不会提前写入前几行");
+            sheet.Range["R2:T2"].Value2 = new object[,] { { "收入", "支出", "余额" } };
+            sheet.Range["R3:S7"].Value2 = new object[,] { { 7, 1 }, { 9, 2 }, { 8, 3 }, { 12, 5 }, { 2, 0 } };
+            sheet.ListObjects.Add(Excel.XlListObjectSourceType.xlSrcRange, sheet.Range["R2:T7"], Type.Missing, Excel.XlYesNoGuess.xlYes);
+            sheet.Range["V1:X1"].Value2 = new object[,] { { "收入", "支出", "余额" } };
+            sheet.Range["V2:W3"].Value2 = new object[,] { { 12, 2 }, { 8, 0 } };
+            var withHeader = new AiSentimentFill(CalculationPlan("将选区的差额写入 X2:X3", "X2:X3", "V-W", false, "V1:W3"));
+            withHeader.Prepare(window, sheet.Range["V1:W3"]);
+            withHeader.ApplyCalculation(noPrompt, CancellationToken.None);
+            Check((string)sheet.Range["X1"].Value2 == "余额" && (string)sheet.Range["X2"].Formula == "=V2-W2",
+                "带表头选区从第一条数据开始计算");
+            bool listSetting = app.AutoCorrect.AutoFillFormulasInLists;
+            try {
+                app.AutoCorrect.AutoFillFormulasInLists = true;
+                var part = new AiSentimentFill(CalculationPlan("R4:R5 减去 S4:S5，写入 T4:T5", "T4:T5", "R-S"));
+                part.Prepare(window, null); part.ApplyCalculation(noPrompt, CancellationToken.None);
+                Check(sheet.Range["T3"].Value2 == null && sheet.Range["T6"].Value2 == null && (bool)sheet.Range["T5"].HasFormula &&
+                    app.AutoCorrect.AutoFillFormulasInLists, "计算列限于目标行并恢复 Excel 表格设置");
+            } finally { app.AutoCorrect.AutoFillFormulasInLists = listSetting; }
+        } finally {
+            if (book != null) book.Close(false);
+            if (app != null) app.Quit();
+        }
+    }
+
     internal static void Platforms() {
         var official = AiPlatform.DeepSeek;
         var silicon = AiPlatform.SiliconFlow;

@@ -316,7 +316,8 @@ namespace Chage {
                     bool includeFormulas = formulas.Checked;
                     SetBusy(true);
                     SetStatus("正在理解指令…");
-                    var command = await AiWriteRequest.Resolve(prompt, AiSelection.SingleColumn(range), originalSheet == null ? null : originalSheet.Name,
+                    string selectedAddress = range == null ? null : range.get_Address(false, false, Excel.XlReferenceStyle.xlA1, false);
+                    var command = await AiWriteRequest.Resolve(prompt, AiSelection.SingleColumn(range), selectedAddress, originalSheet == null ? null : originalSheet.Name,
                         client, platform, key, modelId, request.Token);
                     if (active != request || IsDisposed) return;
                     var fill = command == null ? null : new AiSentimentFill(command);
@@ -339,13 +340,17 @@ namespace Chage {
                     string result, details = "";
                     if (fill != null) {
                         SetStatus("正在处理 " + fill.Count + " 行，结果将写入 " + fill.Target + " 列…");
-                        var labels = await fill.Classify(client, platform, key, modelId, request.Token);
-                        if (active != request || IsDisposed) return;
-                        result = fill.Apply(labels, message => MessageBox.Show(this, message, "写入工作表",
-                            MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes,
-                            request.Token);
+                        Func<string, bool> confirm = message => MessageBox.Show(this, message, "写入工作表",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                        if (command.Calculation != null) {
+                            result = fill.ApplyCalculation(confirm, request.Token);
+                        } else {
+                            var labels = await fill.Classify(client, platform, key, modelId, request.Token);
+                            if (active != request || IsDisposed) return;
+                            result = fill.Apply(labels, confirm, request.Token);
+                            details = "\n逐行处理结果（源行号、原文、结果）\n" + fill.JudgmentsForHistory(labels);
+                        }
                         turn.Append(result);
-                        details = "\n逐行处理结果（源行号、原文、结果）\n" + fill.JudgmentsForHistory(labels);
                         SetStatus("");
                     } else {
                         var messages = new List<AiMessage> { new AiMessage("system",

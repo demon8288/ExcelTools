@@ -11,6 +11,7 @@ class Verify {
         try{
             if (args.Length == 1 && args[0] == "--ai") { VerifyAi.Run(); return 0; }
             if (args.Length == 1 && args[0] == "--ai-fill") { VerifyAi.Fill(); return 0; }
+            if (args.Length == 1 && args[0] == "--ai-calc") { VerifyAi.Calculations(); return 0; }
             if (args.Length == 1 && args[0] == "--ai-platforms") { VerifyAi.Platforms(); return 0; }
             if (args.Length == 1 && args[0] == "--ai-live") { return VerifyAi.Live(); }
             if (args.Length == 1 && args[0] == "--updates-excel") { VerifyUpdates.ExcelExit(); return 0; }

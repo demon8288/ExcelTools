@@ -24,7 +24,9 @@ namespace Chage {
             internal int Number, Destination;
             internal string Text;
             internal object Prior;
-            internal string Formula;
+            internal string Formula, CalculationFormula;
+            internal object[] Inputs;
+            internal double Amount;
         }
 
         internal AiSentimentFill(AiWriteRequest request) { this.request = request; }
@@ -48,7 +50,16 @@ namespace Chage {
         }
 
         internal int Count { get { return rows.Count; } }
-        internal string SourceAddress { get { return Span(Source); } }
+        internal string SourceAddress {
+            get {
+                if (request.Calculation == null) return Span(Source);
+                var calc = request.Calculation;
+                return sheet.Name + "!" + String.Join("、", calc.Inputs.Select(input => {
+                    int a = calc.InputRow(input, rows[0].Number), b = calc.InputRow(input, rows[rows.Count - 1].Number);
+                    return input.Column + a + (a == b ? "" : ":" + input.Column + b);
+                }));
+            }
+        }
         string Span(string column) {
             int first = column == Target ? rows[0].Destination : rows[0].Number;
             int last = column == Target ? rows[rows.Count - 1].Destination : rows[rows.Count - 1].Number;
@@ -61,6 +72,7 @@ namespace Chage {
             int last = bottom.Value2 == null ? bottom.End[Excel.XlDirection.xlUp].Row : bottom.Row;
             int top = first.Value2 == null ? first.End[Excel.XlDirection.xlDown].Row : 1;
             var result = new List<Row>();
+            var calc = request.Calculation;
             var seen = new HashSet<int>();
             if (top > last) return result;
             var headers = new HashSet<int>();
@@ -73,16 +85,32 @@ namespace Chage {
                 if (table.ShowTotals && table.TotalsRowRange != null) headers.Add(table.TotalsRowRange.Row);
             }
             var firstText = first.Row == top ? first.Value2 as string : sheet.Range[Source + top].Value2 as string;
-            if (firstText != null && Header.IsMatch(firstText.Trim())) headers.Add(top);
+            double number;
+            if (firstText != null && (Header.IsMatch(firstText.Trim()) ||
+                (calc != null && (request.Source.First == 0 || (request.Source.First == top && !String.IsNullOrWhiteSpace(targetHeading))) &&
+                 !Double.TryParse(firstText, out number)))) headers.Add(top);
             int startRow = request.Source.First == 0 ? top : Math.Max(top, request.Source.First);
             int endRow = request.Source.Last == 0 ? last : Math.Min(last, request.Source.Last);
+            bool sameRows = calc != null && selected == null && request.Source.First == 0 &&
+                request.Target.First > 0 && request.Target.Last > request.Target.First;
+            if (sameRows) {
+                startRow = Math.Max(startRow, request.Target.First);
+                endRow = Math.Min(endRow, request.Target.Last);
+            }
             if (startRow > endRow) return result;
             var range = sheet.Range[Source + startRow, Source + endRow];
             if (selected != null) {
                 range = sheet.Application.Intersect(range, selected);
                 if (range == null) throw new InvalidOperationException("选区没有包含 " + Source + " 列的源数据。请重新选择，或取消勾选「根据所选区域进行处理」。");
             }
-            int origin = request.Source.First;
+            if (selected != null && calc != null) {
+                foreach (var input in calc.Inputs) {
+                    var band = sheet.Range[input.Column + ":" + input.Column];
+                    if (sheet.Application.Intersect(band, selected) == null)
+                        throw new InvalidOperationException("勾选的区域没有包含计算所需的 " + input.Column + " 列。请选择全部输入列，或取消勾选后按指令范围计算。");
+                }
+            }
+            int origin = sameRows ? request.Target.First : request.Source.First;
             if (origin == 0) origin = range.Areas.Cast<Excel.Range>().Min(a => a.Row);
             if (headers.Contains(origin) && request.Target.First != origin) origin++;
             int characters = 0;
@@ -99,14 +127,19 @@ namespace Chage {
                             if (headers.Contains(n) || !seen.Add(n)) continue;
                             object raw = array == null ? values : array[n - start + 1, 1];
                             if (raw == null) continue;
-                            string value = raw as string;
-                            if (value == null) {
-                                var sourceCell = sheet.Range[Source + n];
-                                try { value = Convert.ToString(sourceCell.Text); }
-                                finally { Marshal.ReleaseComObject(sourceCell); }
+                            var row = new Row { Number = n };
+                            if (calc != null) {
+                                if (!ReadOperands(row, raw)) continue;
+                            } else {
+                                row.Text = raw as string;
+                                if (row.Text == null) {
+                                    var sourceCell = sheet.Range[Source + n];
+                                    try { row.Text = Convert.ToString(sourceCell.Text); }
+                                    finally { Marshal.ReleaseComObject(sourceCell); }
+                                }
+                                if (String.IsNullOrWhiteSpace(row.Text)) continue;
+                                characters += row.Text.Length;
                             }
-                            if (String.IsNullOrWhiteSpace(value)) continue;
-                            characters += value.Length;
                             if (result.Count >= AiSelection.MaxCells || characters > AiSelection.MaxCharacters)
                                 throw new InvalidOperationException("源数据超过 5,000 条或 12 万字，请缩小处理范围。");
                             var target = request.Target;
@@ -118,8 +151,10 @@ namespace Chage {
                             try {
                                 if (Object.Equals(cell.EntireRow.Hidden, true) || Object.Equals(cell.EntireColumn.Hidden, true))
                                     throw new InvalidOperationException("目标范围含隐藏的结果格，请使用可见的目标范围。");
-                                result.Add(new Row { Number = n, Destination = destination, Text = value, Prior = cell.Value2,
-                                    Formula = Object.Equals(cell.HasFormula, true) ? Convert.ToString(cell.Formula) : null });
+                                row.Destination = destination;
+                                row.Prior = cell.Value2;
+                                row.Formula = Object.Equals(cell.HasFormula, true) ? Convert.ToString(cell.Formula) : null;
+                                result.Add(row);
                             } finally { Marshal.ReleaseComObject(cell); }
                         }
                     }
@@ -127,6 +162,38 @@ namespace Chage {
             }
             result.Sort((left, right) => left.Number.CompareTo(right.Number));
             return result;
+        }
+
+        bool ReadOperands(Row row, object driverValue) {
+            var calc = request.Calculation;
+            row.Inputs = new object[calc.Inputs.Count];
+            for (int i = 0; i < calc.Inputs.Count; i++) {
+                var input = calc.Inputs[i];
+                object value = driverValue;
+                if (input != calc.Driver) {
+                    var cell = sheet.Range[input.Column + calc.InputRow(input, row.Number)];
+                    try {
+                        if (Object.Equals(cell.EntireColumn.Hidden, true) || Object.Equals(cell.EntireRow.Hidden, true) ||
+                            (selected != null && sheet.Application.Intersect(selected, cell) == null)) return false;
+                        value = cell.Value2;
+                    } finally { Marshal.ReleaseComObject(cell); }
+                }
+                if (value == null || (value is string && String.IsNullOrWhiteSpace((string)value))) return false;
+                row.Inputs[i] = value;
+            }
+            row.CalculationFormula = calc.FormulaAt(row.Number);
+            object computed = sheet.Evaluate(row.CalculationFormula);
+            if (!(computed is double))
+                throw new InvalidOperationException("第 " + row.Number + " 行无法计算 " + row.CalculationFormula +
+                    "。请检查输入是否为数值、是否有错误值或除数为零。");
+            row.Amount = (double)computed;
+            return true;
+        }
+
+        internal string ApplyCalculation(Func<string, bool> confirm, CancellationToken token) {
+            var expressions = rows.ToDictionary(r => r.Number, r => r.CalculationFormula);
+            return Apply(expressions, confirm, token) + "\n" + (request.Calculation.ValuesOnly ? "已按要求使用数值。" : "计算结果为 Excel 公式。") +
+                "本次首行算式为 " + rows[0].CalculationFormula + "。";
         }
 
         const string Instructions = "按本轮用户指令逐行处理 Excel 数据。用户指定了类别或措辞时严格使用原文；未指定时按任务给出简明、一致的结果。" +
@@ -175,19 +242,23 @@ namespace Chage {
             if (((Excel.Workbook)sheet.Parent).ReadOnly) throw new InvalidOperationException("工作簿已变为只读，请在可保存的工作簿中重试。");
             var current = ReadRows();
             if (current.Count == rows.Count && current.Zip(rows, (a, b) => a.Number == b.Number && a.Destination == b.Destination && a.Text == b.Text &&
-                a.Formula == b.Formula && Object.Equals(a.Prior, b.Prior)).All(equal => equal)) return;
+                a.Formula == b.Formula && Object.Equals(a.Prior, b.Prior) && (a.Inputs == null || a.Inputs.SequenceEqual(b.Inputs))).All(equal => equal)) return;
             throw new InvalidOperationException("等待回答期间，源数据、筛选范围或结果格已变化。请核对后重新发送。");
         }
 
         internal string Apply(Dictionary<int, string> labels, Func<string, bool> confirm, CancellationToken token) {
             token.ThrowIfCancellationRequested();
             CheckSnapshot();
-            var changed = rows.Where(r => r.Formula == null && !Object.Equals(r.Prior, labels[r.Number])).ToList();
-            int conflicts = changed.Count(r => r.Prior != null);
-            int preserved = rows.Count(r => r.Formula != null);
+            var calc = request.Calculation;
+            var changed = rows.Where(r => calc == null ? r.Formula == null && !Object.Equals(r.Prior, labels[r.Number]) :
+                calc.ValuesOnly ? r.Formula != null || !Object.Equals(r.Prior, r.Amount) :
+                !String.Equals(r.Formula, r.CalculationFormula, StringComparison.OrdinalIgnoreCase)).ToList();
+            Predicate<Row> occupied = r => r.Prior != null || r.Formula != null;
+            int conflicts = changed.Count(r => occupied(r));
+            int preserved = calc == null ? rows.Count(r => r.Formula != null) : 0;
             if (conflicts != 0) {
-                string message = Span(Target) + " 有 " + conflicts + " 个结果格已有其他内容。\n点「是」替换这些内容。点「否」仅填写空白格。";
-                if (!confirm(message)) preserved += changed.RemoveAll(r => r.Prior != null);
+                string message = Span(Target) + " 有 " + conflicts + " 个结果格已有其他内容或公式。\n点「是」替换这些内容。点「否」仅填写空白格。";
+                if (!confirm(message)) preserved += changed.RemoveAll(occupied);
                 token.ThrowIfCancellationRequested();
                 CheckSnapshot();
             }
@@ -230,19 +301,33 @@ namespace Chage {
             token.ThrowIfCancellationRequested();
             var app = sheet.Application;
             bool events = app.EnableEvents;
+            var calc = request.Calculation;
+            bool formulas = calc != null && !calc.ValuesOnly;
+            bool tableAutoFill = formulas && app.AutoCorrect.AutoFillFormulasInLists;
             int attempted = 0;
             try {
                 app.EnableEvents = false;
+                if (tableAutoFill) app.AutoCorrect.AutoFillFormulasInLists = false;
                 foreach (var run in runs) {
                     var block = sheet.Range[Target + run[0].Destination, Target + run.Last().Destination];
                     var values = new object[run.Count, 1];
-                    for (int i = 0; i < run.Count; i++) values[i, 0] = "'" + labels[run[i].Number];
+                    for (int i = 0; i < run.Count; i++) {
+                        var row = run[i];
+                        values[i, 0] = calc == null ? (object)("'" + labels[row.Number]) :
+                            formulas ? (object)row.CalculationFormula : row.Amount;
+                    }
                     attempted += run.Count;
-                    block.Value2 = run.Count == 1 ? values[0, 0] : values;
+                    object data = run.Count == 1 ? values[0, 0] : values;
+                    if (formulas) {
+                        block.Formula = data;
+                        block.Calculate();
+                        if (!Object.Equals(block.HasFormula, true)) throw new InvalidOperationException("公式未写入。");
+                    } else block.Value2 = data;
                     object written = block.Value2;
                     var array = written as object[,];
                     for (int i = 0; i < run.Count; i++) {
-                        if (!Object.Equals(array == null ? written : array[i + 1, 1], labels[run[i].Number]))
+                        object expected = calc == null ? (object)labels[run[i].Number] : run[i].Amount;
+                        if (!Object.Equals(array == null ? written : array[i + 1, 1], expected))
                             throw new InvalidOperationException("Excel 未能写入全部结果。");
                     }
                 }
@@ -252,15 +337,20 @@ namespace Chage {
                     var row = changed[i];
                     try {
                         var cell = sheet.Range[Target + row.Destination];
-                        if (!Object.Equals(cell.Value2, labels[row.Number])) continue;
-                        if (row.Prior == null) cell.ClearContents();
+                        object expected = calc == null ? (object)labels[row.Number] : row.Amount;
+                        if (formulas ? !Object.Equals(cell.HasFormula, true) : !Object.Equals(cell.Value2, expected)) continue;
+                        if (row.Formula != null) cell.Formula = row.Formula;
+                        else if (row.Prior == null) cell.ClearContents();
                         else if (row.Prior is string) cell.Formula = "'" + (string)row.Prior;
                         else cell.Value2 = row.Prior;
                     } catch (COMException) { restored = false; }
                 }
                 if (!restored) throw new InvalidOperationException("Excel 中断了回填和还原，请核对 " + Span(Target) + "。", ex);
                 throw new InvalidOperationException("Excel 未能写入结果。请检查目标列是否可编辑后重试。", ex);
-            } finally { app.EnableEvents = events; }
+            } finally {
+                try { if (tableAutoFill) app.AutoCorrect.AutoFillFormulasInLists = true; }
+                finally { app.EnableEvents = events; }
+            }
         }
     }
 }

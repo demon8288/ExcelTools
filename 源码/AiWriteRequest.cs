@@ -14,6 +14,25 @@ namespace Chage {
         internal readonly int First, Last;
         internal AiWriteRange(string column, int first, int last) { Column = column; First = first; Last = last; }
 
+        static readonly Regex Rectangle = new Regex(@"^([A-Z]{1,3})([0-9]*)(?::([A-Z]{1,3})([0-9]*))?$");
+        static int CompareColumns(string a, string b) {
+            return a.Length == b.Length ? String.CompareOrdinal(a, b) : a.Length.CompareTo(b.Length);
+        }
+
+        // Project a user-provided or selected rectangle onto one arithmetic operand.
+        internal static AiWriteRange Project(string address, string column) {
+            if (!Regex.IsMatch(column, @"^[A-Z]{1,3}$") || CompareColumns(column, "XFD") > 0) return null;
+            var match = Rectangle.Match(address);
+            if (!match.Success) return null;
+            string left = match.Groups[1].Value, right = match.Groups[3].Success ? match.Groups[3].Value : left;
+            if (CompareColumns(left, column) > 0 || CompareColumns(column, right) > 0) return null;
+            int first = RowNumber(match.Groups[2].Value);
+            int last = match.Groups[3].Success ? RowNumber(match.Groups[4].Value) : first;
+            if ((first == 0) != (last == 0) || last < first || CompareColumns(right, "XFD") > 0)
+                throw new InvalidOperationException("请检查输入范围的行号和列标。");
+            return new AiWriteRange(column, first, last);
+        }
+
         internal static AiWriteRange Read(string address) {
             var parts = address.Split(':');
             var start = Regex.Match(parts[0], @"^([A-Z]{1,3})([0-9]*)$");
@@ -49,20 +68,22 @@ namespace Chage {
 
         // The planner only sees this turn's user text. A worksheet value, model
         // reply or an old conversation cannot introduce a destination address.
-        const string Planning = "判断当前用户是要求你实际把逐行处理的文本结果填进当前 Excel 工作表，还是仅仅提问。理解自然语言、倒装、省略和限定类别。" +
-            "只返回一个 JSON 对象。普通问答、询问做法、假设、举例、否定写入或仅要求展示结果：{\"action\":\"chat\"}。" +
-            "明确请求实际写表：action=fill，source 和 target 使用 references 中对应的原始地址字符串；来源是勾选的单列选区可用 selection。" +
-            "列名只有字母。目标必须是用户本轮明确指出的一个列、一个单元格或同一列的连续范围。明确从某个单元格开始向下填时 downward=true，否则为 false。" +
-            "labels 为用户明确列举的所有允许结果的原文字符串数组；没有枚举时返回空数组。不要自行举例或推断类别。" +
-            "写入意图明确但缺少范围、多个目标、涉及其他工作表、公式或不属于单列逐行文本处理时返回 action=clarify。仅用当前用户原话确定目的地。";
+        const string Planning = "理解本轮用户是否要求实际填写当前工作表。只返回一个 JSON 对象。普通问答、询问做法、举例、否定写入、仅要求展示结果时返回 action=chat。" +
+            "实际写入必须有本轮明确指出的单列目标 target，照抄 references 里的具体范围，保留起止行。明确从某单元格开始向下填时 downward=true。" +
+            "逐行算数、金额、比例等计算返回 action=calculate、target、expression。expression 是每行共用的中缀算式，将字段名对应到用户指定的 Excel 列字母，" +
+            "仅使用列字母（不带行号）、数字、加减乘除、幂、百分号或括号。根据用户本轮对于字段所在列的说明，或 selectedRange 所示的列顺序确定输入。" +
+            "默认写入能联动的 Excel 公式。仅当用户明确只要数值、不要公式时 valuesOnly=true。不返回算好的数字。两个或多个来源是有效的计算请求。" +
+            "对文本逐行分类、整理等写入返回 action=fill、source、target、labels。source 照抄用户给出的范围，或用 selection 表示勾选的单列选区。" +
+            "labels 为用户明确枚举的类别原文数组，没有枚举时用空数组。范围不清、多个输出列、跨工作表或不支持的运算返回 action=clarify。";
 
         internal readonly AiWriteRange Source, Target;
         internal readonly string Prompt;
         internal readonly string[] Labels;
         internal readonly bool Downward;
+        internal readonly AiRowCalculation Calculation;
 
-        AiWriteRequest(string prompt, AiWriteRange source, AiWriteRange target, string[] labels, bool downward) {
-            Prompt = prompt; Source = source; Target = target; Labels = labels; Downward = downward;
+        AiWriteRequest(string prompt, AiWriteRange source, AiWriteRange target, string[] labels, bool downward, AiRowCalculation calculation = null) {
+            Prompt = prompt; Source = source; Target = target; Labels = labels; Downward = downward; Calculation = calculation;
         }
 
         static string NormalizeAddress(string s) {
@@ -74,15 +95,15 @@ namespace Chage {
                 .Select(m => NormalizeAddress(m.Groups["ref"].Value)).Distinct().ToArray();
         }
 
-        internal static async Task<AiWriteRequest> Resolve(string prompt, string selectionColumn, string sheetName, AiChatClient client,
+        internal static async Task<AiWriteRequest> Resolve(string prompt, string selectionColumn, string selectedAddress, string sheetName, AiChatClient client,
             AiPlatform platform, string key, string model, CancellationToken token) {
             var references = References(prompt);
             if (references.Length == 0 || ChatOnly.IsMatch(prompt)) return null;
             var payload = new JavaScriptSerializer().Serialize(new { instruction = prompt, references,
-                selectedColumn = selectionColumn });
+                selectedColumn = selectionColumn, selectedRange = selectedAddress });
             string answer = await client.Answer(platform, key, model, new[] { new AiMessage("system", Planning),
                 new AiMessage("user", payload) }, delegate { }, token);
-            return FromAnswer(prompt, selectionColumn, references, answer, sheetName);
+            return FromAnswer(prompt, selectionColumn, references, answer, sheetName, selectedAddress);
         }
 
         internal static object ReadJson(string answer) {
@@ -91,8 +112,8 @@ namespace Chage {
             return new JavaScriptSerializer().DeserializeObject(fenced.Success ? fenced.Groups[1].Value : text);
         }
 
-        internal static AiWriteRequest FromAnswer(string prompt, string selectionColumn, string[] references, string answer, string sheetName = null) {
-            const string ambiguous = "请明确要处理哪一列或选区，以及结果要写到当前表的哪个列或范围。";
+        internal static AiWriteRequest FromAnswer(string prompt, string selectionColumn, string[] references, string answer, string sheetName = null, string selectedAddress = null) {
+            const string ambiguous = "请明确输入范围和当前工作表的一个结果范围。逐行计算时，请说明各列之间的运算关系。";
             Dictionary<string, object> plan;
             try { plan = ReadJson(answer) as Dictionary<string, object>; }
             catch (ArgumentException) { throw new InvalidOperationException(ambiguous); }
@@ -100,18 +121,47 @@ namespace Chage {
             object action, source, target, options, down;
             if (plan == null || !plan.TryGetValue("action", out action)) throw new InvalidOperationException(ambiguous);
             if (Object.Equals(action, "chat") || ChatOnly.IsMatch(prompt)) return null;
-            if (!Object.Equals(action, "fill") || !plan.TryGetValue("source", out source) ||
-                !plan.TryGetValue("target", out target) || !(source is string) || !(target is string))
+            bool calculate = Object.Equals(action, "calculate");
+            if ((!calculate && !Object.Equals(action, "fill")) || !plan.TryGetValue("target", out target) || !(target is string))
                 throw new InvalidOperationException(ambiguous);
-            string from = NormalizeAddress((string)source), to = NormalizeAddress((string)target);
-            if (!references.Contains(to)) throw new InvalidOperationException(ambiguous);
-            if (selectionColumn != null && (from == "SELECTION" || from == selectionColumn)) from = selectionColumn;
-            else if (!references.Contains(from)) throw new InvalidOperationException(ambiguous);
-            var origin = AiWriteRange.Read(from);
+            string to = NormalizeAddress((string)target);
             var dest = AiWriteRange.Read(to);
+            if (!references.Contains(to)) {
+                if (!calculate) throw new InvalidOperationException(ambiguous);
+                // Models sometimes return just the column for a bounded target, or
+                // repeat the input rows for a whole target column. Use the user's scope.
+                string lane = "^" + dest.Column + @"[0-9]*(?::" + dest.Column + @"[0-9]*)?$";
+                var matches = references.Where(r => Regex.IsMatch(r, lane)).ToArray();
+                if (matches.Length != 1) throw new InvalidOperationException(ambiguous);
+                var named = AiWriteRange.Read(matches[0]);
+                if (dest.First != 0 && named.First != 0) throw new InvalidOperationException(ambiguous);
+                dest = named;
+            }
             foreach (Match mention in Qualified.Matches(prompt))
                 if (!String.Equals(mention.Groups["sheet"].Value.Replace("''", "'"), sheetName, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("请在指定的工作表中发送本次写入指令。");
+            bool downward = plan.TryGetValue("downward", out down) && Object.Equals(down, true);
+            if (calculate) {
+                object expression, values;
+                if (!plan.TryGetValue("expression", out expression) || !(expression is string))
+                    throw new InvalidOperationException("请说明各输入列之间的算式。");
+                foreach (string reference in references) {
+                    var bounds = AiWriteRange.Project(reference, dest.Column);
+                    if (bounds != null && bounds.First > 0) {
+                        if (dest.First == 0) dest = bounds;
+                        else if (dest.First < bounds.First || dest.Last > bounds.Last)
+                            throw new InvalidOperationException("请为计算结果指定一个连续的目标范围。");
+                    }
+                }
+                var arithmetic = new AiRowCalculation((string)expression, references, NormalizeAddress(selectedAddress ?? ""),
+                    dest, plan.TryGetValue("valuesOnly", out values) && Object.Equals(values, true));
+                return new AiWriteRequest(prompt, arithmetic.Driver, dest, new string[0], downward, arithmetic);
+            }
+            if (!plan.TryGetValue("source", out source) || !(source is string)) throw new InvalidOperationException(ambiguous);
+            string from = NormalizeAddress((string)source);
+            if (selectionColumn != null && (from == "SELECTION" || from == selectionColumn)) from = selectionColumn;
+            else if (!references.Contains(from)) throw new InvalidOperationException(ambiguous);
+            var origin = AiWriteRange.Read(from);
             foreach (string reference in references) {
                 var mentioned = AiWriteRange.Read(reference);
                 if (mentioned.Column != origin.Column && mentioned.Column != dest.Column)
@@ -131,7 +181,6 @@ namespace Chage {
                     throw new InvalidOperationException("无法核对分类名称，请在指令中列出允许的标签。");
                 if (!labels.Contains(label)) labels.Add(label);
             }
-            bool downward = plan.TryGetValue("downward", out down) && Object.Equals(down, true);
             return new AiWriteRequest(prompt, origin, dest, labels.ToArray(), downward);
         }
     }
