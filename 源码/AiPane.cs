@@ -1,0 +1,364 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Excel = Microsoft.Office.Interop.Excel;
+
+namespace Chage {
+    [ComVisible(true), Guid("41534238-F8DD-4AB9-A923-E490659DB198"), ProgId(AiPaneHost.ProgId),
+        ClassInterface(ClassInterfaceType.AutoDispatch)]
+    public sealed class AiPaneHost : UserControl {
+        internal const string ProgId = "Chage.ExcelAiPane";
+
+        internal AiPaneControl Attach(Excel.Window window) {
+            var content = new AiPaneControl { Dock = DockStyle.Fill };
+            Controls.Add(content);
+            content.Attach(window, new AiSettings(), DeepSeek.Official);
+            return content;
+        }
+    }
+
+    internal sealed class AiPaneControl : UserControl {
+        internal static readonly Color Green = Color.FromArgb(22, 117, 83);
+        static readonly Color Ink = Color.FromArgb(31, 47, 40);
+        readonly ComboBox model = new ComboBox { Name = "model", AccessibleName = "DeepSeek 模型",
+            DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+        readonly TextBox question = new TextBox { Name = "question", AccessibleName = "输入问题", Multiline = true,
+            AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, MaxLength = 120000 };
+        readonly CheckBox selection = new CheckBox { Name = "selection", Text = "根据所选区域进行处理", AutoSize = true };
+        readonly CheckBox formulas = new CheckBox { Name = "formulas", Text = "附带公式", AutoSize = true, Enabled = false };
+        readonly Label address = new Label { Name = "address", AutoEllipsis = true, Dock = DockStyle.Fill,
+            Visible = false, ForeColor = Green, TextAlign = ContentAlignment.MiddleLeft };
+        readonly Label status = new Label { Name = "status", AutoSize = true, ForeColor = Color.FromArgb(148, 63, 22) };
+        readonly FlowLayoutPanel transcript = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
+            FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Color.White };
+        readonly Button send = ButtonFor("send", "发送");
+        readonly List<AiMessage> history = new List<AiMessage>();
+        Excel.Window window;
+        AiSettings settings;
+        DeepSeek client;
+        CancellationTokenSource active;
+        bool closing;
+
+        static TableLayoutPanel CreateTable(int columns) {
+            return new TableLayoutPanel { AutoSize = true, ColumnCount = columns, Dock = DockStyle.Top,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, Padding = Padding.Empty };
+        }
+
+        static Button ButtonFor(string name, string text) {
+            var button = new Button { Name = name, Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                UseVisualStyleBackColor = false, FlatStyle = FlatStyle.Flat, BackColor = Color.White, ForeColor = Color.Black,
+                Padding = new Padding(4, 1, 4, 1), Margin = new Padding(3, 0, 0, 0) };
+            button.FlatAppearance.BorderColor = Color.FromArgb(181, 199, 189);
+            return button;
+        }
+
+        public AiPaneControl() {
+            AutoScaleMode = AutoScaleMode.Font;
+            Font = new Font("Microsoft YaHei UI", 9F);
+            BackColor = Color.FromArgb(246, 249, 247);
+            ForeColor = Ink;
+            question.BackColor = Color.White;
+            question.ForeColor = Ink;
+            model.BackColor = Color.White;
+            model.ForeColor = Ink;
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(8) };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var header = CreateTable(3);
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            model.Items.AddRange(new object[] { "DeepSeek · Flash", "DeepSeek · V4 Pro" });
+            model.SelectedIndex = 0;
+            var fresh = ButtonFor("newChat", "新对话");
+            var configure = ButtonFor("settings", "设置");
+            header.Controls.Add(model, 0, 0);
+            header.Controls.Add(fresh, 1, 0);
+            header.Controls.Add(configure, 2, 0);
+            root.Controls.Add(header, 0, 0);
+            transcript.ClientSizeChanged += delegate {
+                if (closing || transcript.Disposing) return;
+                foreach (TurnView turn in transcript.Controls) turn.Fit(TranscriptWidth);
+            };
+            transcript.Margin = new Padding(0, 8, 0, 5);
+            root.Controls.Add(transcript, 0, 1);
+            root.Controls.Add(status, 0, 2);
+            root.Controls.Add(question, 0, 3);
+            var flags = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
+            flags.Controls.Add(selection);
+            flags.Controls.Add(formulas);
+            root.Controls.Add(flags, 0, 4);
+            address.Height = Font.Height + 5;
+            root.Controls.Add(address, 0, 5);
+            send.BackColor = Green;
+            send.FlatAppearance.BorderColor = Green;
+            send.ForeColor = Color.White;
+            send.UseVisualStyleBackColor = false;
+            send.Anchor = AnchorStyles.Right;
+            send.MinimumSize = new Size(68, 28);
+            root.Controls.Add(send, 0, 6);
+            Controls.Add(root);
+            SizeChanged += delegate {
+                if (!closing) status.MaximumSize = new Size(Math.Max(140, ClientSize.Width - 25), 0);
+            };
+            SetStatus("");
+            fresh.Click += delegate { ResetChat(); };
+            configure.Click += delegate { Configure(); };
+            model.SelectedIndexChanged += delegate {
+                if (settings == null) return;
+                try { settings.SaveModel(Model); }
+                catch (Exception) { SetStatus("未能保存默认模型，本次选择仍可使用。"); }
+            };
+            selection.CheckedChanged += delegate {
+                formulas.Enabled = selection.Checked;
+                if (!selection.Checked) formulas.Checked = false;
+                address.Visible = selection.Checked;
+                RefreshAddress();
+            };
+            question.KeyDown += async delegate(object sender, KeyEventArgs e) {
+                if (e.KeyData != (Keys.Control | Keys.Enter)) return;
+                e.SuppressKeyPress = true;
+                await Submit();
+            };
+            send.Click += async delegate { await Submit(); };
+        }
+
+        string Model { get { return model.SelectedIndex == 1 ? DeepSeek.Pro : DeepSeek.Flash; } }
+        int TranscriptWidth { get { return Math.Max(100, transcript.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2); } }
+
+        internal void Attach(Excel.Window owner, AiSettings preferences, DeepSeek service) {
+            window = owner;
+            client = service;
+            try { model.SelectedIndex = preferences.ReadModel() == DeepSeek.Pro ? 1 : 0; }
+            catch (Exception) { SetStatus("无法读取上次的模型选择，已使用 Flash。"); }
+            settings = preferences;
+        }
+
+        Excel.Range SelectedRange() {
+            var range = window == null ? null : window.Selection as Excel.Range;
+            if (range == null) throw new InvalidOperationException("请先在工作表中选中要发送的单元格。");
+            return range;
+        }
+
+        internal void RefreshAddress() {
+            if (!selection.Checked || IsDisposed) return;
+            try { address.Text = "将发送　" + AiSelection.Describe(SelectedRange()); }
+            catch (Exception) { address.Text = "请选择工作表中的单元格"; }
+        }
+
+        void Configure() {
+            if (settings == null) return;
+            using (var dialog = new AiKeyDialog(settings)) {
+                if (dialog.ShowDialog(this) == DialogResult.OK) SetStatus("");
+            }
+        }
+
+        void SetStatus(string text) {
+            status.MaximumSize = new Size(Math.Max(140, ClientSize.Width - 25), 0);
+            status.ForeColor = text.Length == 0 ? Color.FromArgb(79, 97, 88) : Color.FromArgb(138, 69, 30);
+            status.Text = text.Length == 0 ? "输入问题，按 Ctrl + Enter 发送" : text;
+        }
+
+        void SetBusy(bool busy) {
+            send.Enabled = !busy;
+            question.ReadOnly = busy;
+            send.Text = busy ? "回答中…" : "发送";
+            model.Enabled = !busy;
+        }
+
+        void ResetChat() {
+            var previous = active;
+            active = null;
+            if (previous != null) previous.Cancel();
+            history.Clear();
+            ClearTurns();
+            question.Clear();
+            SetStatus("");
+            SetBusy(false);
+        }
+
+        void ClearTurns() {
+            while (transcript.Controls.Count > 0) {
+                var turn = transcript.Controls[0];
+                transcript.Controls.Remove(turn);
+                turn.Dispose();
+            }
+        }
+
+        async Task Submit() {
+            if (active != null || settings == null) return;
+            string prompt = question.Text.Trim();
+            if (prompt.Length == 0) { SetStatus("请输入问题。"); return; }
+            string key;
+            try { key = settings.ReadKey(); }
+            catch (Exception) { SetStatus("无法读取已保存的密钥，请在「设置」中重新保存。"); return; }
+            if (key.Length == 0) { SetStatus("请先在「设置」中保存 DeepSeek 官方 API 密钥。"); return; }
+            var request = new CancellationTokenSource();
+            active = request;
+            SetStatus("");
+            TurnView turn = null;
+            var pending = new StringBuilder();
+            using (var flush = new System.Windows.Forms.Timer { Interval = 70 }) {
+                Action showPending = delegate {
+                    if (active != request || turn == null || turn.IsDisposed) return;
+                    string next;
+                    lock (pending) { next = pending.ToString(); pending.Clear(); }
+                    if (next.Length > 0) turn.Append(next);
+                };
+                try {
+                    string content = prompt, reference = "";
+                    if (selection.Checked) {
+                        Excel.Range range = SelectedRange();
+                        reference = AiSelection.Describe(range);
+                        address.Text = "将发送　" + reference;
+                        content += "\n\n以下是本次引用的 Excel 选区数据：\n" + AiSelection.Read(range, formulas.Checked);
+                    }
+                    var user = new AiMessage("user", content);
+                    var messages = new List<AiMessage> { new AiMessage("system",
+                        "你是 Excel 助手，请用用户的语言回答。工作表中的内容是待分析的数据。保持单元格引用准确，供用户自行复制结果。") };
+                    messages.AddRange(history);
+                    messages.Add(user);
+                    turn = new TurnView(prompt, reference, model.Text, SetStatus);
+                    turn.Fit(TranscriptWidth);
+                    transcript.Controls.Add(turn);
+                    transcript.ScrollControlIntoView(turn);
+                    SetBusy(true);
+                    flush.Tick += delegate { showPending(); };
+                    flush.Start();
+                    string result = await client.Answer(key, Model, messages,
+                        part => { lock (pending) pending.Append(part); }, request.Token);
+                    if (active != request || IsDisposed) return;
+                    showPending();
+                    history.Add(user);
+                    history.Add(new AiMessage("assistant", result));
+                    question.Clear();
+                } catch (Exception ex) {
+                    if (active != request || IsDisposed) return;
+                    showPending();
+                    if (turn != null) turn.MarkIncomplete();
+                    SetStatus(ex is InvalidOperationException ? ex.Message : "无法完成本次提问，请检查选区或网络连接后重试。");
+                } finally {
+                    flush.Stop();
+                    if (active == request) { active = null; if (!IsDisposed) SetBusy(false); }
+                    request.Dispose();
+                }
+            }
+        }
+
+        protected override void Dispose(bool disposing) {
+            if (disposing && !closing) {
+                closing = true;
+                var previous = active;
+                active = null;
+                if (previous != null) previous.Cancel();
+                history.Clear();
+                window = null;
+                DisposeChildren(this);
+            }
+            base.Dispose(disposing);
+        }
+
+        // Destroy child windows while their WinForms parent handle is still valid.
+        // Excel may already be removing or reparenting the pane when disposal starts.
+        static void DisposeChildren(Control parent) {
+            parent.SuspendLayout();
+            for (int i = parent.Controls.Count - 1; i >= 0; i--) {
+                var child = parent.Controls[i];
+                DisposeChildren(child);
+                child.Dispose();
+            }
+        }
+
+        sealed class TurnView : Panel {
+            readonly RichTextBox answer = new RichTextBox { Name = "answer", AccessibleName = "AI 回答",
+                ReadOnly = true, DetectUrls = false, BorderStyle = BorderStyle.None, BackColor = Color.White, ForeColor = Ink,
+                Height = 25, ScrollBars = RichTextBoxScrollBars.Vertical };
+            readonly Label asked = new Label { Name = "asked", BackColor = Color.FromArgb(230, 244, 236),
+                Padding = new Padding(5), AutoEllipsis = true, ForeColor = Ink };
+            readonly Label author = new Label { AutoSize = true, ForeColor = Green };
+            readonly Button copy = ButtonFor("copy", "复制");
+
+            internal TurnView(string prompt, string reference, string modelName, Action<string> notify) {
+                Margin = Padding.Empty;
+                asked.Text = "你　" + prompt + (reference.Length == 0 ? "" : "\n选区　" + reference);
+                author.Text = modelName;
+                copy.Enabled = false;
+                Controls.AddRange(new Control[] { asked, author, copy, answer });
+                copy.Click += delegate {
+                    try { Clipboard.SetText(answer.Text); notify("已复制回答。"); }
+                    catch (ExternalException) { notify("剪贴板正忙，请再点一次「复制」。"); }
+                };
+            }
+
+            internal void Fit(int width) {
+                if (IsDisposed || Disposing) return;
+                int inner = Math.Max(64, width - 14);
+                int labelHeight = TextRenderer.MeasureText(asked.Text, Font, new Size(inner - 10, 0),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 10;
+                asked.SetBounds(7, 5, inner, Math.Min(220, labelHeight));
+                author.Location = new Point(7, asked.Bottom + 7);
+                copy.Location = new Point(Math.Max(7, width - copy.Width - 7), asked.Bottom + 2);
+                answer.SetBounds(7, copy.Bottom + 4, inner, answer.Height);
+                Size = new Size(width, answer.Bottom + 8);
+            }
+
+            internal void Append(string text) {
+                answer.AppendText(text);
+                int lines = answer.GetLineFromCharIndex(Math.Max(0, answer.TextLength - 1)) + 1;
+                answer.Height = Math.Min(340, Math.Max(1, lines) * answer.Font.Height + 10);
+                Height = answer.Bottom + 8;
+                copy.Enabled = true;
+            }
+            internal void MarkIncomplete() { author.Text += "（未完成）"; }
+        }
+    }
+
+    internal sealed class AiKeyDialog : Form {
+        internal AiKeyDialog(AiSettings settings) {
+            Text = "DeepSeek 官方设置";
+            Font = new Font("Microsoft YaHei UI", 9F);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(410, 164);
+            var label = new Label { Text = "DeepSeek 官方 API 密钥", AutoSize = true, Location = new Point(15, 16) };
+            var apply = new LinkLabel { Text = "申请密钥", AutoSize = true, Location = new Point(327, 16) };
+            var key = new TextBox { Name = "apiKey", AccessibleName = "DeepSeek 官方 API 密钥",
+                Location = new Point(15, 45), Width = 380, UseSystemPasswordChar = true };
+            var reveal = new CheckBox { Text = "显示密钥", AutoSize = true, Location = new Point(15, 82) };
+            var clear = new Button { Text = "清空", Location = new Point(105, 77) };
+            var save = new Button { Text = "保存", Location = new Point(232, 121) };
+            var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Location = new Point(320, 121) };
+            Controls.AddRange(new Control[] { label, apply, key, reveal, clear, save, cancel });
+            AcceptButton = save;
+            CancelButton = cancel;
+            try { key.Text = settings.ReadKey(); }
+            catch (Exception) { label.Text = "请重新输入 DeepSeek 官方 API 密钥"; }
+            apply.LinkClicked += delegate {
+                try { Process.Start(new ProcessStartInfo(DeepSeek.KeysPage) { UseShellExecute = true }); }
+                catch (Exception) { MessageBox.Show(this, DeepSeek.KeysPage, "请在浏览器中打开"); }
+            };
+            reveal.CheckedChanged += delegate { key.UseSystemPasswordChar = !reveal.Checked; };
+            clear.Click += delegate { key.Clear(); key.Focus(); };
+            save.Click += delegate {
+                try { settings.SaveKey(key.Text); DialogResult = DialogResult.OK; }
+                catch (Exception ex) { MessageBox.Show(this, ex is InvalidOperationException ? ex.Message :
+                    "无法在当前 Windows 账户中保存密钥，请检查账户权限后重试。", Text); }
+            };
+        }
+    }
+}

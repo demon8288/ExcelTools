@@ -28,6 +28,9 @@
         <menu id="spotMenu"><button id="spotColor" label="自定义聚光灯颜色…" onAction="Click"/></menu>
       </splitButton>
     </group>
+    <group id="chageAI" label="AI 助手">
+      <button id="askAI" size="large" label="呼叫 AI" getImage="Icon" onAction="Click" screentip="打开或收起 DeepSeek 助手" supertip="向 DeepSeek 提问，也可以结合所选单元格分析数据、解释公式。"/>
+    </group>
     <group id="chageAbout" label="关于查哥">
       <button id="officialAccount" size="large" label="关注公众号" getImage="Icon" onAction="Click" screentip="关注查查成长营" supertip="显示公众号二维码，用微信扫一扫关注。"/>
       <button id="contactChage" size="large" label="联系查哥" getImage="Icon" onAction="Click" screentip="联系查哥" supertip="显示查哥的微信二维码。"/>

@@ -34,8 +34,10 @@ namespace Chage {
 
     [ComVisible(true), Guid("BF695240-0AD2-4D00-BBF5-8E43778FFA6B"), ProgId("Chage.ExcelToolbox"),
         ClassInterface(ClassInterfaceType.None),ComDefaultInterface(typeof(IButtons))]
-    public sealed class Ribbon : IDTExtensibility2, Office.IRibbonExtensibility, IButtons {
+    public sealed class Ribbon : IDTExtensibility2, Office.IRibbonExtensibility, Office.ICustomTaskPaneConsumer, IButtons {
         Excel.Application app;
+        readonly AiPanes aiPanes = new AiPanes();
+        public void CTPFactoryAvailable(Office.ICTPFactory factory) { aiPanes.Factory = factory; }
         Spotlight spotlight;
         Office.IRibbonUI ribbonUI;
         UpdateChecks updates;
@@ -46,10 +48,10 @@ namespace Chage {
             updates=new UpdateChecks(ReadyForUpdate, ToolboxRelease.Fetch,
                 (manual, release) => UpdateChecks.Show(new WindowHandle(app.Hwnd), manual, release), RefreshUpdateLabel);
         }
-        public void OnDisconnection(ext_DisconnectMode mode,ref Array custom){CloseUpdates();CloseSpotlight();images.Clear();app=null;}
+        public void OnDisconnection(ext_DisconnectMode mode,ref Array custom){aiPanes.Dispose();CloseUpdates();CloseSpotlight();images.Clear();app=null;}
         public void OnAddInsUpdate(ref Array custom){}
         public void OnStartupComplete(ref Array custom){}
-        public void OnBeginShutdown(ref Array custom){CloseUpdates();CloseSpotlight();}
+        public void OnBeginShutdown(ref Array custom){aiPanes.Dispose();CloseUpdates();CloseSpotlight();}
         bool ReadyForUpdate() {
             try { return app != null && app.Visible && app.Interactive && app.Ready; }
             catch (COMException) { return false; }
@@ -80,6 +82,7 @@ namespace Chage {
             var owner=new WindowHandle(app.Hwnd);
             try {
                 switch (control.Id) {
+                    case "askAI": aiPanes.Toggle(app, control.Context as Excel.Window ?? app.ActiveWindow); return;
                     case "checkUpdates": updates.CheckNow(); return;
                     case "officialAccount": ShowQr(owner,"关注公众号","official.png"); return;
                     case "contactChage": ShowQr(owner,"联系查哥","contact.jpg"); return;

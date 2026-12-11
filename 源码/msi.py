@@ -79,6 +79,22 @@ def make(arch):
         addin='Software\\Microsoft\\Office\\Excel\\Addins\\'+PROGID
         ip=cls+'\\InprocServer32'
         reg=[('Software\\Chage\\ExcelToolbox','Version',VERSION),(prog,'',PRODUCT),(prog+'\\CLSID','',CLASS),(cls,'',PRODUCT),(cls+'\\ProgId','',PROGID),(ip,'','mscoree.dll'),(ip,'ThreadingModel','Both'),(ip,'Class','Chage.Ribbon'),(ip,'Assembly','ChageToolbox, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null'),(ip,'RuntimeVersion','v4.0.30319'),(ip,'CodeBase','file:///[#ChageToolbox.dll]'),(addin,'FriendlyName',PRODUCT),(addin,'Description','跨簿合并、当前簿选表合并和按列拆分'),(addin,'LoadBehavior','#3')]
+        pane_id = '{41534238-F8DD-4AB9-A923-E490659DB198}'
+        pane_class = 'Software\\Classes\\CLSID\\' + pane_id
+        pane_prog = 'Chage.ExcelAiPane'
+        pane_server = pane_class + '\\InprocServer32'
+        reg.extend([
+            ('Software\\Classes\\' + pane_prog + '\\CLSID', '', pane_id),
+            (pane_class, '', '查哥 AI 助手'),
+            (pane_class + '\\ProgId', '', pane_prog),
+            (pane_class + '\\Control', '+', ''),
+            (pane_server, '', 'mscoree.dll'),
+            (pane_server, 'ThreadingModel', 'Both'),
+            (pane_server, 'Class', 'Chage.AiPaneHost'),
+            (pane_server, 'Assembly', 'ChageToolbox, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null'),
+            (pane_server, 'RuntimeVersion', 'v4.0.30319'),
+            (pane_server, 'CodeBase', 'file:///[#ChageToolbox.dll]'),
+        ])
         table('Registry','Registry Root Key Name Value Component_','s72 i2 l255 L255 L0 s72','Registry',[('Reg'+str(i),1,k,n,v,'Tool') for i,(k,n,v) in enumerate(reg)])
         table('Upgrade','UpgradeCode VersionMin VersionMax Language Attributes Remove ActionProperty','s38 S20 S20 S255 i4 S255 s72','UpgradeCode VersionMin VersionMax Language Attributes',[(UPGRADE,'',VERSION,'',1,'','OLDPRODUCTS'),(UPGRADE,VERSION,'','',2,'','NEWERFOUND')])
         table('LaunchCondition','Condition Description','s255 l255','Condition',[('NOT NEWERFOUND','此电脑已安装更新版本。')])

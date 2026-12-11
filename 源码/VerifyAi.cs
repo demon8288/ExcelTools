@@ -1,0 +1,218 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using System.Xml;
+using Microsoft.Win32;
+using Chage;
+using Excel = Microsoft.Office.Interop.Excel;
+
+internal static class VerifyAi {
+    static void Check(bool ok, string message) {
+        if (!ok) throw new Exception("AI 验收失败：" + message);
+        Console.WriteLine("OK " + message);
+    }
+
+    sealed class FakeChat : HttpMessageHandler {
+        internal readonly List<string[]> Conversations = new List<string[]>();
+        internal string Model;
+        internal HttpStatusCode Status = HttpStatusCode.OK;
+        internal bool Timeout;
+        internal bool BreakStream;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) {
+            if (request.RequestUri.AbsoluteUri != DeepSeek.Endpoint || request.Headers.Authorization.Parameter != "offline-test-key")
+                throw new Exception("模拟请求的目标地址或密钥有误");
+            var json = new JavaScriptSerializer();
+            var body = (Dictionary<string, object>)json.DeserializeObject(await request.Content.ReadAsStringAsync());
+            Model = (string)body["model"];
+            if (!Object.Equals(body["stream"], true)) throw new Exception("缺少流式开关");
+            Conversations.Add(((object[])body["messages"]).Cast<Dictionary<string, object>>()
+                .Select(m => (string)m["content"]).ToArray());
+            await Task.Delay(Timeout ? 30000 : 20, token).ConfigureAwait(false);
+            string events = ": keepalive\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"内部片段\"}}]}\n\n" +
+                "data: {\"choices\":[{\"delta\":{\"content\":\"模拟\"}}]}\n\n" +
+                "data: {\"choices\":[{\"delta\":{\"content\":\"回答\"},\"finish_reason\":\"stop\"}]}\n\n";
+            if (!BreakStream) events += "data: [DONE]\n\n";
+            return new HttpResponseMessage(Status) { Content = new StringContent(events, Encoding.UTF8, "text/event-stream") };
+        }
+    }
+
+    static T Find<T>(Control pane, string name) where T : Control {
+        return (T)pane.Controls.Find(name, true).Last();
+    }
+
+    static void PumpUntil(Func<bool> done) {
+        var watch = Stopwatch.StartNew();
+        while (!done()) {
+            if (watch.ElapsedMilliseconds > 8000) throw new Exception("测试窗口等待超时");
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+    }
+
+    static void Send(AiPaneControl pane, string text) {
+        Find<TextBox>(pane, "question").Text = text;
+        var button = Find<Button>(pane, "send");
+        button.PerformClick();
+        PumpUntil(() => button.Enabled);
+    }
+
+
+    internal static void Run() {
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        var assembly = typeof(AiPaneHost).Assembly;
+        var ribbon = new XmlDocument();
+        using (var xml = assembly.GetManifestResourceStream("ribbon.xml")) ribbon.Load(xml);
+        Check(ribbon.SelectSingleNode("//*[@id='askAI' and @onAction='Click' and @label='呼叫 AI']/parent::*[@id='chageAI']/following-sibling::*[1][@id='chageAbout']") != null,
+            "呼叫 AI 位于关于查哥前的 AI 助手组");
+        foreach (int size in new[] { 16, 32 }) {
+            using (var asset = assembly.GetManifestResourceStream("askAI-" + size + ".png"))
+            using (var icon = System.Drawing.Image.FromStream(asset))
+                Check(icon.Width == size && icon.Height == size, size + " 像素的 AI 气泡图标");
+        }
+        string path = @"Software\Chage\ExcelToolboxAiVerify-" + Guid.NewGuid().ToString("N");
+        var settings = new AiSettings(path);
+        Excel.Application app = null;
+        Excel.Workbook book = null, otherBook = null;
+        try {
+            settings.SaveKey("offline-test-key");
+            using (var reg = Registry.CurrentUser.OpenSubKey(path)) {
+                var encrypted = (byte[])reg.GetValue("ApiKey");
+                Check(!Encoding.UTF8.GetString(encrypted).Contains("offline-test-key") && settings.ReadKey() == "offline-test-key",
+                    "当前 Windows 账户的密钥加密保存并可重新读取");
+            }
+            app = new Excel.Application { DisplayAlerts = false };
+            book = app.Workbooks.Add();
+            var window = book.Windows[1];
+            var sheet = (Excel.Worksheet)book.Worksheets[1];
+            sheet.Name = "培训反馈";
+            sheet.Range["A1:E4"].Value2 = new object[,] {
+                {"编号", "反馈", "报名", "到课", "完成率"},
+                {7, "练习很实用", 10, 8, ""},
+                {8, "隐藏反馈标记", 10, 2, ""},
+                {9, "希望增加实操", 20, 18, ""}
+            };
+            sheet.Range["A2:A4"].NumberFormat = "0000";
+            sheet.Range["E2:E4"].FormulaR1C1 = "=RC[-1]/RC[-2]";
+            sheet.Range["E2:E4"].NumberFormat = "0%";
+            sheet.Range["F2"].Value2 = 46000;
+            sheet.Range["F2"].NumberFormat = "yyyy-mm-dd";
+            sheet.Range["A:F"].ColumnWidth = 18;
+            sheet.Range["A1:E4"].AutoFilter(4, ">=8");
+            var selected = sheet.Range["A1:F4"];
+            selected.Select();
+            string values = AiSelection.Read(selected, false);
+            Check(values.Contains("0007") && values.Contains("80%") && values.Contains("2025-12-09") &&
+                !values.Contains("隐藏反馈标记") && !values.Contains("D2/C2"), "筛选后的显示值、百分比、日期和前导零");
+            string formulas = AiSelection.Read(sheet.Range["E2"], true);
+            Check(formulas.Contains("80%") && formulas.Contains("=D2/C2") && !formulas.Contains("A2="), "单一公式单元格的边界");
+            var multi = app.Union(sheet.Range["A2"], sheet.Range["E4"]);
+            string sparse = AiSelection.Read(multi, false);
+            Check(sparse.Contains("A2=") && sparse.Contains("E4=") && !sparse.Contains("B2="), "不连续选区保持坐标");
+            sheet.Range["B:B"].EntireColumn.Hidden = true;
+            Check(!AiSelection.Read(selected, false).Contains("练习很实用"), "隐藏列排除");
+            sheet.Range["B:B"].EntireColumn.Hidden = false;
+            try { AiSelection.Read(sheet.Range["A:A"], false); throw new Exception("全列没有被限制"); }
+            catch (InvalidOperationException ex) { Check(ex.Message.Contains("选区过大"), "大选区的中文提示"); }
+
+            using (var handler = new FakeChat())
+            using (var http = new HttpClient(handler))
+            using (var form = new Form { ShowInTaskbar = false, Opacity = 0, Width = 410, Height = 600 })
+            using (var pane = new AiPaneControl { Dock = DockStyle.Fill }) {
+                var service = new DeepSeek(http, TimeSpan.FromMilliseconds(900));
+                form.Controls.Add(pane);
+                pane.Attach(window, settings, service);
+                form.Show();
+                int black = System.Drawing.Color.Black.ToArgb();
+                Check(Find<Button>(pane, "newChat").ForeColor.ToArgb() == black && Find<Button>(pane, "settings").ForeColor.ToArgb() == black,
+                    "新对话与设置使用纯黑文字");
+                Send(pane, "怎样写完成率公式？");
+                Check(handler.Model == DeepSeek.Flash && handler.Conversations.Last().Last() == "怎样写完成率公式？", "Flash 普通提问仅发送问题");
+                Check(Find<RichTextBox>(pane, "answer").Text == "模拟回答", "流式分片拼接及最终回答");
+                var clipboard = Clipboard.GetDataObject();
+                if (clipboard == null || clipboard.GetFormats(false).Length == 0) {
+                    Find<Button>(pane, "copy").PerformClick();
+                    Check(Clipboard.GetText() == "模拟回答", "每条回答的复制按钮");
+                    Clipboard.Clear();
+                } else {
+                    Check(Find<Button>(pane, "copy").Enabled, "复制按钮可用，本轮保留用户已有的剪贴板");
+                }
+                Find<CheckBox>(pane, "selection").Checked = true;
+                Find<CheckBox>(pane, "formulas").Checked = true;
+                Find<ComboBox>(pane, "model").SelectedIndex = 1;
+                Send(pane, "结合选区解释");
+                var sent = handler.Conversations.Last();
+                Check(sent.Length == 4 && sent[2] == "模拟回答" && sent[3].Contains("培训反馈!A1:F4") &&
+                    sent[3].Contains("=D2/C2") && !sent[3].Contains("隐藏反馈标记") && handler.Model == DeepSeek.Pro &&
+                    settings.ReadModel() == DeepSeek.Pro, "V4 Pro 追问、地址、公式和模型记忆");
+                otherBook = app.Workbooks.Add();
+                ((Excel.Worksheet)otherBook.ActiveSheet).Range["B7"].Select();
+                using (var other = new AiPaneControl { Dock = DockStyle.Fill }) {
+                    form.Controls.Add(other);
+                    other.BringToFront();
+                    other.Attach(otherBook.Windows[1], settings, service);
+                    Send(other, "新窗口的问题");
+                    Check(handler.Conversations.Last().Length == 2 && other.Controls.Find("asked", true).Length == 1,
+                        "另一个 Excel 窗口的独立对话");
+                    form.Controls.Remove(other);
+                }
+                Console.WriteLine("OK 关闭第二个验收面板");
+                book.Activate();
+                Find<Button>(pane, "newChat").PerformClick();
+                Find<CheckBox>(pane, "selection").Checked = false;
+                Check(pane.Controls.Find("asked", true).Length == 0, "新对话清理当前记录");
+                handler.Status = HttpStatusCode.Unauthorized;
+                Send(pane, "原问题");
+                Check(Find<Label>(pane, "status").Text.Contains("密钥无效") && Find<TextBox>(pane, "question").Text == "原问题",
+                    "无效密钥提示并保留原问题");
+                handler.Status = HttpStatusCode.OK;
+                handler.Timeout = true;
+                Send(pane, "超时测试");
+                Check(Find<Label>(pane, "status").Text.Contains("超时"), "网络超时的中文提示");
+                handler.Timeout = false;
+                handler.BreakStream = true;
+                Send(pane, "中断测试");
+                Check(Find<Label>(pane, "status").Text.Contains("完整") && handler.Conversations.Last().Length == 2,
+                    "中断的回答不进入后续对话");
+                settings.SaveKey("");
+                int requests = handler.Conversations.Count;
+                Send(pane, "尚无密钥");
+                Check(settings.ReadKey() == "" && requests == handler.Conversations.Count &&
+                    Find<Label>(pane, "status").Text.Contains("设置"), "清除密钥及未配置时的提示");
+            }
+            Console.WriteLine("Excel " + app.Version + "；独立实例，验收程序 " + (Environment.Is64BitProcess ? "64" : "32") + " 位");
+        } finally {
+            if (otherBook != null) otherBook.Close(false);
+            if (book != null) book.Close(false);
+            if (app != null) app.Quit();
+            Registry.CurrentUser.DeleteSubKey(path, false);
+        }
+    }
+
+    internal static int Live() {
+        string key = new AiSettings().ReadKey();
+        if (String.IsNullOrWhiteSpace(key)) key = Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY");
+        if (String.IsNullOrWhiteSpace(key)) key = Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY", EnvironmentVariableTarget.User);
+        if (String.IsNullOrWhiteSpace(key)) {
+            Console.WriteLine("待联网实测：Flash、V4 Pro。当前账户未配置 DeepSeek 官方 API 密钥。");
+            return 2;
+        }
+        int failures = 0;
+        foreach (string model in new[] { DeepSeek.Flash, DeepSeek.Pro }) {
+            try {
+                string result = DeepSeek.Official.Answer(key, model, new[] { new AiMessage("user", "请只回复 OK。") },
+                    unused => { }, CancellationToken.None).GetAwaiter().GetResult();
+                Check(result.Trim().Length > 0, "官方联网问答 " + model);
+            } catch (Exception ex) { Console.WriteLine(model + " 实测失败：" + ex.Message); failures++; }
+        }
+        return failures == 0 ? 0 : 1;
+    }
+}

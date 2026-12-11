@@ -42,6 +42,13 @@ def icon(kind, size):
         hand = [(3,22), (8,18), (12,18), (17,21), (21,21), (22,23),
                 (27,19), (30,20), (30,22), (20,29), (12,29), (3,26)]
         poly([(x*k, y*k) for x, y in hand], MINT, INK, 1.5*k)
+    elif kind == 'askAI':
+        k = size / 32
+        box(2*k, 3*k, 30*k, 24*k, GREEN, rad=5*k)
+        poly([(6*k,22*k), (6*k,30*k), (16*k,22*k)], GREEN)
+        line([(8*k,19*k), (12.5*k,8*k), (17*k,19*k)], WHITE, 2.4*k)
+        line([(10*k,15*k), (15*k,15*k)], WHITE, 2*k)
+        line([(22*k,8*k), (22*k,19*k)], WHITE, 2.7*k)
     elif kind == 'checkUpdates':
         k = size / 32
         draw.arc(pts([(4*k, 4*k), (28*k, 28*k)]), 40, 325, fill=GREEN, width=round(3*k*scale))
@@ -190,6 +197,7 @@ names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作�
 names += [('removeHyperlinks','去除超链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
 names += [('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
+names += [('askAI','呼叫 AI')]
 names += [('officialAccount','关注公众号'),('contactChage','联系查哥'),('qqGroup','加入QQ群'),('chageHome','查哥主页')]
 names += [('donate','自愿捐赠'),('checkUpdates','检查更新')]
 for key,_ in names:

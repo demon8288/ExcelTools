@@ -9,6 +9,8 @@ class Verify {
     [STAThread] static int Main(string[] args){
         X.Application app=null; X.Workbook source=null, merged=null, tabs=null;
         try{
+            if (args.Length == 1 && args[0] == "--ai") { VerifyAi.Run(); return 0; }
+            if (args.Length == 1 && args[0] == "--ai-live") { return VerifyAi.Live(); }
             if (args.Length == 1 && args[0] == "--updates-excel") { VerifyUpdates.ExcelExit(); return 0; }
             if (args.Length == 1 && (args[0] == "--updates" || args[0] == "--updates-live")) {
                 VerifyUpdates.Run(args[0] == "--updates-live");
