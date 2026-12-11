@@ -68,19 +68,26 @@ namespace Chage {
 
         // The planner only sees this turn's user text. A worksheet value, model
         // reply or an old conversation cannot introduce a destination address.
-        const string Planning = "理解本轮用户是否要求实际填写当前工作表。只返回一个 JSON 对象。普通问答、询问做法、举例、否定写入、仅要求展示结果时返回 action=chat。" +
-            "实际写入必须有本轮明确指出的单列目标 target，照抄 references 里的具体范围，保留起止行。明确从某单元格开始向下填时 downward=true。" +
-            "逐行算数、金额、比例等计算返回 action=calculate、target、expression。expression 是每行共用的中缀算式，将字段名对应到用户指定的 Excel 列字母，" +
-            "仅使用列字母（不带行号）、数字、加减乘除、幂、百分号或括号。根据用户本轮对于字段所在列的说明，或 selectedRange 所示的列顺序确定输入。" +
-            "默认写入能联动的 Excel 公式。仅当用户明确只要数值、不要公式时 valuesOnly=true。不返回算好的数字。两个或多个来源是有效的计算请求。" +
-            "对文本逐行分类、整理等写入返回 action=fill、source、target、labels。source 照抄用户给出的范围，或用 selection 表示勾选的单列选区。" +
-            "labels 为用户明确枚举的类别原文数组，没有枚举时用空数组。范围不清、多个输出列、跨工作表或不支持的运算返回 action=clarify。";
+        const string Planning = "理解本轮用户对当前 Excel 工作表的要求。仅返回一个 JSON 对象。仅问做法、解释、讨论或否定写入时返回 {\"action\":\"chat\"}。" +
+            "明确要求填表、把结果放在某处时要实际执行。一般写入使用 {\"action\":\"write\",\"sources\":[...],\"targets\":[...],\"layout\":\"rows\"或\"block\"}。" +
+            "sources 为本次实际读取的区域，targets 为用户指定的全部写入位置，地址逐字取自 references，保留整块范围和起止行，不拆分、推算或创造地址。" +
+            "勾选了选区且用户依赖选区数据时，sources 可用 [\"selection\"]。用户明确要求填入选区时 targets 可用 [\"selection\"]。" +
+            "即便用户只要公式，公式将引用的区域也必须列在 sources。计划阶段不写具体公式。references 中每个地址必须归入 sources 或 targets；仅作示例、明确排除的地址列入 unused 数组。" +
+            "只生成新内容时 sources=[]。按每个源行独立处理并写回对应行用 rows；汇总、查找跨行信息、重排、矩阵、生成内容或多行产生一个结果用 block。" +
+            "各类工作内容均可用 write，无须预先定义业务类型；可写入一个格、多列矩形或多个目标。有限结果区域以用户所写地址为准。" +
+            "如指明从某格起逐行向下填，附 downward=true。用户对每一个输出都限定了同一组选项时，加 labels 数组，逐字使用原文。其他情况省略 labels。" +
+            "仅当逐行的单一输出可用列字母、数字、加减乘除、幂、百分号和括号精确表示时，优先返回 {\"action\":\"calculate\",\"target\":\"目标原地址\",\"expression\":\"列字母算式\"}。" +
+            "明确只要数值时附 valuesOnly=true。涉及条件、字符串、查找、Excel 函数、多个输出或其它业务规则一律使用 write。" +
+            "如果确实缺少必要的指令或结果位置，返回 {\"action\":\"clarify\"}。不需要工作表数据就能确定要读写哪些地址。";
 
         internal readonly AiWriteRange Source, Target;
         internal readonly string Prompt;
         internal readonly string[] Labels;
         internal readonly bool Downward;
         internal readonly AiRowCalculation Calculation;
+        internal readonly AiGridPlan Grid;
+
+        AiWriteRequest(AiGridPlan grid) { Grid = grid; Prompt = grid.Instruction; Labels = grid.Labels; }
 
         AiWriteRequest(string prompt, AiWriteRange source, AiWriteRange target, string[] labels, bool downward, AiRowCalculation calculation = null) {
             Prompt = prompt; Source = source; Target = target; Labels = labels; Downward = downward; Calculation = calculation;
@@ -95,14 +102,45 @@ namespace Chage {
                 .Select(m => NormalizeAddress(m.Groups["ref"].Value)).Distinct().ToArray();
         }
 
+        // Independently check unambiguous destination wording, regardless of the business task.
+        internal static HashSet<string> NamedDestinations(string prompt) {
+            string text = prompt.Normalize(NormalizationForm.FormKC);
+            var names = new HashSet<string>();
+            foreach (Match m in Reference.Matches(text)) {
+                var address = m.Groups["ref"];
+                string before = text.Substring(0, address.Index), after = text.Substring(address.Index + address.Length);
+                if (Regex.IsMatch(after, @"^\s*(?:列|单元格|区域)?\s*(?:里|中|内|上)?的")) continue;
+                bool followsWrite = Regex.IsMatch(before, @"(?:写|填|放|存|贴|输出|录入)(?:回|入|进|到|在|至|于){1,3}\s*$");
+                bool beforeWrite = Regex.IsMatch(before, @"[在向往]\s*$") &&
+                    Regex.IsMatch(after, @"^\s*(?:列|区域|范围|单元格)?\s*(?:里|中|内)?\s*(?:写入|填入|填上|填写|输出|生成)");
+                if (followsWrite || beforeWrite) names.Add(AiGridArea.Parse(address.Value).Address);
+            }
+            return names;
+        }
+
+        internal static bool StartsAt(string prompt, string address) {
+            string text = Regex.Replace(prompt.Normalize(NormalizationForm.FormKC), @"[\s$]", "").ToUpperInvariant();
+            string cell = Regex.Escape(address);
+            return Regex.IsMatch(text, @"(?<![A-Z0-9_])" + cell + @"(?:单元格)?(?:为起点|为起始|开始|起步|起填|起(?!始)|往下|向下)") ||
+                Regex.IsMatch(text, @"(?:以|从)" + cell + @"(?:单元格)?(?:为首格|为起始|往下|向下)") ||
+                Regex.IsMatch(text, @"(?:START(?:ING)?(?:AT|FROM))" + cell + @"(?![A-Z0-9_])");
+        }
+
         internal static async Task<AiWriteRequest> Resolve(string prompt, string selectionColumn, string selectedAddress, string sheetName, AiChatClient client,
             AiPlatform platform, string key, string model, CancellationToken token) {
             var references = References(prompt);
-            if (references.Length == 0 || ChatOnly.IsMatch(prompt)) return null;
+            if (ChatOnly.IsMatch(prompt) || references.Length == 0 && selectedAddress == null &&
+                !Regex.IsMatch(prompt, @"写入|写回|填写|填入|填到|回填|放到|填进")) return null;
             var payload = new JavaScriptSerializer().Serialize(new { instruction = prompt, references,
                 selectedColumn = selectionColumn, selectedRange = selectedAddress });
-            string answer = await client.Answer(platform, key, model, new[] { new AiMessage("system", Planning),
-                new AiMessage("user", payload) }, delegate { }, token);
+            var messages = new List<AiMessage> { new AiMessage("system", Planning), new AiMessage("user", payload) };
+            string answer = await client.Answer(platform, key, model, messages, delegate { }, token);
+            try { return FromAnswer(prompt, selectionColumn, references, answer, sheetName, selectedAddress); }
+            catch (AiMissingReferences ex) {
+                messages.Add(new AiMessage("assistant", answer));
+                messages.Add(new AiMessage("user", ex.Message + " 请修正 JSON 计划；生成公式所需的全部引用都属于 sources。"));
+            }
+            answer = await client.Answer(platform, key, model, messages, delegate { }, token);
             return FromAnswer(prompt, selectionColumn, references, answer, sheetName, selectedAddress);
         }
 
@@ -113,7 +151,7 @@ namespace Chage {
         }
 
         internal static AiWriteRequest FromAnswer(string prompt, string selectionColumn, string[] references, string answer, string sheetName = null, string selectedAddress = null) {
-            const string ambiguous = "请明确输入范围和当前工作表的一个结果范围。逐行计算时，请说明各列之间的运算关系。";
+            const string ambiguous = "请说明要填写的内容，以及当前工作表上的结果地址。需要参考表内数据时，请指明输入范围或勾选选区。";
             Dictionary<string, object> plan;
             try { plan = ReadJson(answer) as Dictionary<string, object>; }
             catch (ArgumentException) { throw new InvalidOperationException(ambiguous); }
@@ -121,6 +159,10 @@ namespace Chage {
             object action, source, target, options, down;
             if (plan == null || !plan.TryGetValue("action", out action)) throw new InvalidOperationException(ambiguous);
             if (Object.Equals(action, "chat") || ChatOnly.IsMatch(prompt)) return null;
+            foreach (Match mention in Qualified.Matches(prompt))
+                if (!String.Equals(mention.Groups["sheet"].Value.Replace("''", "'"), sheetName, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("请在指定的工作表中发送本次写入指令。");
+            if (Object.Equals(action, "write")) return new AiWriteRequest(AiGridPlan.Read(prompt, references, selectedAddress, plan));
             bool calculate = Object.Equals(action, "calculate");
             if ((!calculate && !Object.Equals(action, "fill")) || !plan.TryGetValue("target", out target) || !(target is string))
                 throw new InvalidOperationException(ambiguous);
@@ -137,10 +179,7 @@ namespace Chage {
                 if (dest.First != 0 && named.First != 0) throw new InvalidOperationException(ambiguous);
                 dest = named;
             }
-            foreach (Match mention in Qualified.Matches(prompt))
-                if (!String.Equals(mention.Groups["sheet"].Value.Replace("''", "'"), sheetName, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("请在指定的工作表中发送本次写入指令。");
-            bool downward = plan.TryGetValue("downward", out down) && Object.Equals(down, true);
+            bool downward = plan.TryGetValue("downward", out down) && Object.Equals(down, true) && StartsAt(prompt, to);
             if (calculate) {
                 object expression, values;
                 if (!plan.TryGetValue("expression", out expression) || !(expression is string))

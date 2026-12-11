@@ -320,12 +320,18 @@ namespace Chage {
                     var command = await AiWriteRequest.Resolve(prompt, AiSelection.SingleColumn(range), selectedAddress, originalSheet == null ? null : originalSheet.Name,
                         client, platform, key, modelId, request.Token);
                     if (active != request || IsDisposed) return;
-                    var fill = command == null ? null : new AiSentimentFill(command);
-                    if (fill != null) {
+                    var fill = command != null && command.Grid == null ? new AiSentimentFill(command) : null;
+                    AiGridWrite grid = null;
+                    if (command != null) {
                         if (!AiSentimentFill.IsCurrentSheet(window, originalSheet))
                             throw new InvalidOperationException("工作表已切换。请回到原工作表重新发送。");
-                        fill.Prepare(window, range);
-                        reference = fill.SourceAddress;
+                        if (command.Grid != null) {
+                            grid = new AiGridWrite(command.Grid, window, originalSheet, range, includeFormulas);
+                            reference = grid.SourceAddress;
+                        } else {
+                            fill.Prepare(window, range);
+                            reference = fill.SourceAddress;
+                        }
                     } else if (range != null) {
                         reference = AiSelection.Describe(range);
                         address.Text = "将发送　" + reference;
@@ -338,10 +344,17 @@ namespace Chage {
                     transcript.ScrollControlIntoView(turn);
                     SetStatus("");
                     string result, details = "";
-                    if (fill != null) {
+                    Func<string, bool> confirm = message => MessageBox.Show(this, message, "写入工作表",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                    if (grid != null) {
+                        SetStatus("正在生成 " + grid.Destination + " 的结果…");
+                        var values = await grid.Generate(client, platform, key, modelId, request.Token);
+                        if (active != request || IsDisposed) return;
+                        result = grid.Apply(values, confirm, request.Token);
+                        turn.Append(result);
+                        SetStatus("");
+                    } else if (fill != null) {
                         SetStatus("正在处理 " + fill.Count + " 行，结果将写入 " + fill.Target + " 列…");
-                        Func<string, bool> confirm = message => MessageBox.Show(this, message, "写入工作表",
-                            MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
                         if (command.Calculation != null) {
                             result = fill.ApplyCalculation(confirm, request.Token);
                         } else {

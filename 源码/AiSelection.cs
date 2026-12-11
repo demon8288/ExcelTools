@@ -24,7 +24,7 @@ namespace Chage {
             return ColumnName(column);
         }
 
-        static string ColumnName(int column) {
+        internal static string ColumnName(int column) {
             string name = "";
             while (column > 0) {
                 column--;

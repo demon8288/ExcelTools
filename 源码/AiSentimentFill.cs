@@ -283,6 +283,12 @@ namespace Chage {
             }
         }
 
+        internal static void EnsureWritable(Excel.Range block) {
+            if (!Object.Equals(block.MergeCells, false) || !Object.Equals(block.HasArray, false) ||
+                ContainsSpill(block) || (block.Worksheet.ProtectContents && !Object.Equals(block.Locked, false)))
+                throw new InvalidOperationException("结果范围包含合并、数组或受保护的单元格。请选择可单独填写的结果格。");
+        }
+
         void WriteRows(List<Row> changed, Dictionary<int, string> labels, CancellationToken token) {
             if (changed.Count == 0) return;
             // Each range is a contiguous run of actual destination rows. Pasting a
@@ -294,9 +300,7 @@ namespace Chage {
             }
             foreach (var run in runs) {
                 var block = sheet.Range[Target + run[0].Destination, Target + run.Last().Destination];
-                if (!Object.Equals(block.MergeCells, false) || !Object.Equals(block.HasArray, false) ||
-                    ContainsSpill(block) || (sheet.ProtectContents && !Object.Equals(block.Locked, false)))
-                    throw new InvalidOperationException("结果范围包含合并、数组或受保护的单元格。请选择可单独填写的结果列。");
+                EnsureWritable(block);
             }
             token.ThrowIfCancellationRequested();
             var app = sheet.Application;
