@@ -219,30 +219,46 @@ namespace Chage {
                 };
                 try {
                     string content = prompt, reference = "";
-                    if (selection.Checked) {
+                    var fill = AiSentimentFill.Parse(prompt);
+                    if (fill != null) {
+                        fill.Prepare(window, selection.Checked ? SelectedRange() : null);
+                        reference = fill.SourceAddress;
+                    } else if (selection.Checked) {
                         Excel.Range range = SelectedRange();
                         reference = AiSelection.Describe(range);
                         address.Text = "将发送　" + reference;
                         content += "\n\n以下是本次引用的 Excel 选区数据：\n" + AiSelection.Read(range, formulas.Checked);
                     }
-                    var user = new AiMessage("user", content);
-                    var messages = new List<AiMessage> { new AiMessage("system",
-                        "你是 Excel 助手，请用用户的语言回答。工作表中的内容是待分析的数据。保持单元格引用准确，供用户自行复制结果。") };
-                    messages.AddRange(history);
-                    messages.Add(user);
                     turn = new TurnView(prompt, reference, model.Text, SetStatus);
                     turn.Fit(TranscriptWidth);
                     transcript.Controls.Add(turn);
                     transcript.ScrollControlIntoView(turn);
                     SetBusy(true);
-                    flush.Tick += delegate { showPending(); };
-                    flush.Start();
-                    string result = await client.Answer(key, Model, messages,
-                        part => { lock (pending) pending.Append(part); }, request.Token);
-                    if (active != request || IsDisposed) return;
-                    showPending();
-                    history.Add(user);
-                    history.Add(new AiMessage("assistant", result));
+                    string result, details = "";
+                    if (fill != null) {
+                        SetStatus("正在判断 " + fill.Count + " 条留言，结果将写入 " + fill.Target + " 列…");
+                        var labels = await fill.Classify(client, key, Model, request.Token);
+                        if (active != request || IsDisposed) return;
+                        result = fill.Apply(labels, message => MessageBox.Show(this, message, "填写情绪",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes,
+                            request.Token);
+                        turn.Append(result);
+                        details = "\n逐行判断（行号、留言、标签）\n" + fill.JudgmentsForHistory(labels);
+                        SetStatus("");
+                    } else {
+                        var messages = new List<AiMessage> { new AiMessage("system",
+                            "你是 Excel 助手，请用用户的语言回答。工作表中的内容是待分析的数据。保持单元格引用准确，供用户自行复制结果。") };
+                        messages.AddRange(history);
+                        messages.Add(new AiMessage("user", content));
+                        flush.Tick += delegate { showPending(); };
+                        flush.Start();
+                        result = await client.Answer(key, Model, messages,
+                            part => { lock (pending) pending.Append(part); }, request.Token);
+                        if (active != request || IsDisposed) return;
+                        showPending();
+                    }
+                    history.Add(new AiMessage("user", content));
+                    history.Add(new AiMessage("assistant", result + details));
                     question.Clear();
                 } catch (Exception ex) {
                     if (active != request || IsDisposed) return;

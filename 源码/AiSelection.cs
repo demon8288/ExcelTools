@@ -27,7 +27,7 @@ namespace Chage {
         }
 
         // SpecialCells on a single cell can expand the search to the entire worksheet.
-        static Excel.Range VisiblePart(Excel.Range part) {
+        internal static Excel.Range VisiblePart(Excel.Range part) {
             if (Convert.ToDouble(part.CountLarge) == 1)
                 return (bool)part.EntireRow.Hidden || (bool)part.EntireColumn.Hidden ? null : part;
             try {

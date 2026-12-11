@@ -29,7 +29,7 @@
       </splitButton>
     </group>
     <group id="chageAI" label="AI 助手">
-      <button id="askAI" size="large" label="呼叫 AI" getImage="Icon" onAction="Click" screentip="打开或收起 DeepSeek 助手" supertip="向 DeepSeek 提问，也可以结合所选单元格分析数据、解释公式。"/>
+      <button id="askAI" size="large" label="呼叫 AI" getImage="Icon" onAction="Click" screentip="打开或收起 DeepSeek 助手" supertip="向 DeepSeek 提问、分析选区或解释公式。输入“根据 A 列的留言，把情绪写入 B 列”可逐行填写情绪。"/>
     </group>
     <group id="chageAbout" label="关于查哥">
       <button id="officialAccount" size="large" label="关注公众号" getImage="Icon" onAction="Click" screentip="关注查查成长营" supertip="显示公众号二维码，用微信扫一扫关注。"/>

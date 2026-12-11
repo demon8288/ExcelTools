@@ -197,6 +197,96 @@ internal static class VerifyAi {
         }
     }
 
+    static void Rejected(Action action, string reason) {
+        try { action(); }
+        catch (InvalidOperationException ex) { Check(ex.Message.Contains(reason), reason); return; }
+        throw new Exception("验收应当拦截此操作：" + reason);
+    }
+
+    internal static void Fill() {
+        const string instruction = "根据 AA 列的留言，把情绪写入 AB 列";
+        var fill = AiSentimentFill.Parse(instruction);
+        Check(fill != null && fill.Source == "AA" && fill.Target == "AB" &&
+            AiSentimentFill.Parse("请把 ａ 列留言的情绪填到 ｂ 列。") != null, "直接指令支持不同列标、全角字母和常用措辞");
+        Check(AiSentimentFill.Parse("请解释怎么根据 A 列的留言，把情绪写入 B 列") == null &&
+            AiSentimentFill.Parse("根据A列的留言不要把情绪写入B列") == null &&
+            AiSentimentFill.Parse("根据A列的留言，把情绪写入B列和C列") == null &&
+            AiSentimentFill.Parse("逐行判断所选留言的情绪。按原顺序输出 6 行。") == null, "咨询、否定、多目标和普通分析不触发写入");
+        Rejected(() => AiSentimentFill.Parse("根据A列的留言，把情绪写入A列"), "相同");
+        Rejected(() => AiSentimentFill.Parse("根据A列的留言，把情绪写入XFE列"), "XFD");
+        foreach (string bad in new[] { "[]", "[[8,\"中立\"]]", "[[2,\"=1+1\"]]", "[[2,\"正面\"],[2,\"负面\"]]" })
+            Rejected(() => AiSentimentFill.ReadLabels(bad, new[] { 2 }), "不匹配");
+
+        Excel.Application app = null;
+        Excel.Workbook book = null;
+        try {
+            app = new Excel.Application { DisplayAlerts = false };
+            book = app.Workbooks.Add();
+            var window = book.Windows[1];
+            var sheet = (Excel.Worksheet)book.ActiveSheet;
+            sheet.Range["AA1", "AB7"].Value2 = new object[,] {
+                { "留言", "情绪" }, { "包装破损", null }, { "筛掉的客户", "隐藏值" }, { "包装破损", "原有批注" },
+                { null, "空行旁的值" }, { "周二收到包裹", null }, { "很满意", null } };
+            sheet.Range["AB7"].Formula = "=\"原公式\"";
+            sheet.Range["AA3"].EntireRow.Hidden = true;
+            fill.Prepare(window, null);
+            Check(fill.Count == 4, "只读取可见非空留言，跳过表头");
+            var labels = AiSentimentFill.ReadLabels("[[7,\"正面\"],[6,\"中立\"],[4,\"负面\"],[2,\"负面\"]]", new[] { 2, 4, 6, 7 });
+            string note = fill.Apply(labels, message => false, CancellationToken.None);
+            Check(note.Contains("写入 2 条") && (string)sheet.Range["AB2"].Value2 == "负面" &&
+                (string)sheet.Range["AB6"].Value2 == "中立" && (string)sheet.Range["AB1"].Value2 == "情绪" &&
+                (string)sheet.Range["AB3"].Value2 == "隐藏值" && (string)sheet.Range["AB4"].Value2 == "原有批注" &&
+                (string)sheet.Range["AB5"].Value2 == "空行旁的值" && (bool)sheet.Range["AB7"].HasFormula,
+                "乱序模型结果按行号回填，保留隐藏行、空行、已有内容及公式");
+            fill.Prepare(window, sheet.Range["AA4"]);
+            var one = new Dictionary<int, string> { { 4, "负面" } };
+            bool asked = false;
+            fill.Apply(one, message => { asked = true; return true; }, CancellationToken.None);
+            Check(asked && (string)sheet.Range["AB4"].Value2 == "负面", "限定单行，确认后替换已有普通值");
+            fill.Prepare(window, null);
+            note = fill.Apply(labels, message => { throw new Exception("一致结果不应询问覆盖"); }, CancellationToken.None);
+            Check(note.Contains("写入 0 条"), "重复执行保留已有正确结果");
+
+            sheet.Range["AB2"].ClearContents();
+            fill.Prepare(window, null);
+            sheet.Range["AA4"].Value2 = "在等待时修改了留言";
+            Rejected(() => fill.Apply(labels, message => true, CancellationToken.None), "已变化");
+            Check(sheet.Range["AB2"].Value2 == null, "等待时更改内容不会写入任何行");
+            fill.Prepare(window, null);
+            sheet.Range["AB6"].Value2 = "手工填写";
+            Rejected(() => fill.Apply(labels, message => true, CancellationToken.None), "已变化");
+            fill.Prepare(window, null);
+            var other = (Excel.Worksheet)book.Worksheets.Add();
+            Rejected(() => fill.Apply(labels, message => true, CancellationToken.None), "已切换");
+            Check(other.Range["AB2"].Value2 == null, "切换工作表不会错填");
+            other.Range["A1", "B6"].Value2 = new object[,] {
+                { "客人原话", "情绪标签" }, { "周二签收", null }, { "销售组原话", "分析" },
+                { "很喜欢", null }, { "排除这条", null }, { "合作愉快", null } };
+            var table = other.ListObjects.Add(Excel.XlListObjectSourceType.xlSrcRange, other.Range["A3:B6"],
+                Type.Missing, Excel.XlYesNoGuess.xlYes);
+            table.ShowTotals = true;
+            table.Range.AutoFilter(1, "<>排除这条");
+            var normal = AiSentimentFill.Parse("根据A列的留言，把情绪写入B列");
+            normal.Prepare(window, null);
+            Check(normal.Count == 3, "识别结果列表头及结构化表格，跳过汇总行和筛掉的留言");
+            normal.Apply(new Dictionary<int, string> { { 2, "中立" }, { 4, "正面" }, { 6, "正面" } },
+                message => { throw new Exception("不应改写表头"); }, CancellationToken.None);
+            Check((string)other.Range["B1"].Value2 == "情绪标签" && (string)other.Range["B3"].Value2 == "分析" &&
+                other.Range["B5"].Value2 == null && (string)other.Range["B6"].Value2 == "正面", "真实筛选后仍按工作表行号填写");
+            ((Excel._Worksheet)sheet).Activate();
+            fill.Prepare(window, sheet.Range["AA2"]);
+            try { fill.Apply(new Dictionary<int, string> { { 2, "负面" } }, message => true, new CancellationToken(true)); }
+            catch (OperationCanceledException) { }
+            Check(sheet.Range["AB2"].Value2 == null, "取消后不写入");
+            sheet.Protect();
+            Rejected(() => fill.Apply(new Dictionary<int, string> { { 2, "负面" } }, message => true, CancellationToken.None), "受保护");
+            Check(sheet.Range["AB2"].Value2 == null, "受保护的结果格未被修改");
+        } finally {
+            if (book != null) book.Close(false);
+            if (app != null) app.Quit();
+        }
+    }
+
     internal static int Live() {
         string key = new AiSettings().ReadKey();
         if (String.IsNullOrWhiteSpace(key)) key = Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY");
