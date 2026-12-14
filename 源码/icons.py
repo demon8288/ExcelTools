@@ -63,6 +63,18 @@ def icon(kind, size):
             line([(x*k, y*k) for x, y in points], GREEN, 3*k)
         line([(16*k, 9*k), (18*k, 4*k)], INK, 2*k)
         line([(16*k, 23*k), (14*k, 28*k)], INK, 2*k)
+    elif kind == 'mergeVertical':
+        k = size / 32
+        stroke = max(1, 2*k)
+        box(2*k, 2*k, 30*k, 30*k, WHITE, INK, stroke, 2*k)
+        box(3*k, 3*k, 18*k, 29*k, GREEN, rad=k)
+        line([(18*k, 3*k), (18*k, 29*k)], INK, stroke)
+        for y in (11, 21):
+            line([(18*k, y*k), (29*k, y*k)], INK, stroke)
+        for y, direction in ((6, 1), (26, -1)):
+            line([(10.5*k, y*k), (10.5*k, (y+5*direction)*k)], WHITE, 2.5*k)
+            poly([(6*k, (y+4*direction)*k), (15*k, (y+4*direction)*k),
+                  (10.5*k, (y+9*direction)*k)], WHITE)
     elif kind == 'merge':
         if small:
             for x,d in [(2,1),(14,-1)]:
@@ -192,7 +204,7 @@ def icon(kind, size):
             line([(x+1.2,y+h*.6),(x+w-1.2,y+h*.6)],GREEN,1 if small else 1.8)
     return im.resize((size,size),Image.Resampling.LANCZOS)
 
-names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
+names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('mergeVertical','纵向合并'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
 names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
 names += [('removeHyperlinks','去除超链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
