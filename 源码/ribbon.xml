@@ -12,6 +12,7 @@
       <button id="files" size="large" label="按列拆成工作簿" getImage="Icon" onAction="Click" screentip="按列拆成工作簿" supertip="选一列，例如“部门”，为每个部门生成一个可单独发送的 Excel 文件。"/>
       <button id="exportSheets" size="large" label="逐表另存工作簿" getImage="Icon" onAction="Click" screentip="一张工作表保存为一份文件" supertip="把当前工作簿的每张普通工作表（含隐藏表）分别保存为一个独立的 .xlsx 文件。"/>
       <button id="splitLines" size="large" label="拆分成行" getImage="Icon" onAction="Click" screentip="拆分成行" supertip="选中一个含换行的单元格，按原顺序向下拆成每行一格。自动取消原合并，保留重复项和空行，下方已有内容时停止。"/>
+      <button id="unmergeFill" size="large" label="拆分填充" getImage="Icon" onAction="Click" screentip="拆分填充" supertip="选中一个或多个合并区域，取消合并，并将每组原有的内容填入该组的每一格。未合并的单元格保持原样。"/>
     </group>
     <group id="chageNavigation" label="导航">
       <button id="sheetIndex" size="large" label="生成工作表目录" getImage="Icon" onAction="Click" screentip="生成或刷新工作表目录" supertip="把目录放在最前面，点击表名即可跳转到对应工作表。"/>
