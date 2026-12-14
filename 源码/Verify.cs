@@ -21,6 +21,7 @@ class Verify {
             }
             app=new X.Application();app.DisplayAlerts=false;
             if (args.Length == 1 && args[0] == "--merge-vertical") { VerifyVerticalMerge.Run(app); return 0; }
+            if (args.Length == 1 && args[0] == "--merge-into-one") { VerifyMergeIntoOne.Run(app); return 0; }
             if (args.Length == 1 && args[0] == "--ai-grid") { VerifyAiGrid.Run(app); return 0; }
             if (args.Length == 1 && args[0] == "--remove-hyperlinks") { VerifyHyperlinks.Run(app); return 0; }
             if (args.Length == 1 && args[0] == "--release-sheets") { VerifySheetTools.RunRelease(app); return 0; }

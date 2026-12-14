@@ -63,6 +63,14 @@ def icon(kind, size):
             line([(x*k, y*k) for x, y in points], GREEN, 3*k)
         line([(16*k, 9*k), (18*k, 4*k)], INK, 2*k)
         line([(16*k, 23*k), (14*k, 28*k)], INK, 2*k)
+    elif kind == 'mergeIntoOne':
+        k = size / 32
+        stroke = max(1, 2*k)
+        box(7*k, 2*k, 25*k, 30*k, MINT, INK, stroke, 2*k)
+        for y in (10, 16, 22):
+            line([(11*k, y*k), (21*k, y*k)], INK, stroke)
+        for x, direction in ((0, 1), (32, -1)):
+            poly([(x*k, 11*k), (x*k, 21*k), ((x+6*direction)*k, 16*k)], GREEN)
     elif kind == 'mergeVertical':
         k = size / 32
         stroke = max(1, 2*k)
@@ -204,7 +212,8 @@ def icon(kind, size):
             line([(x+1.2,y+h*.6),(x+w-1.2,y+h*.6)],GREEN,1 if small else 1.8)
     return im.resize((size,size),Image.Resampling.LANCZOS)
 
-names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('mergeVertical','纵向合并'),('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
+names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('mergeVertical','纵向合并'),('mergeIntoOne','合并归一')]
+names += [('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
 names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
 names += [('removeHyperlinks','去除超链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]

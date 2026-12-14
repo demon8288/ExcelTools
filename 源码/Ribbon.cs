@@ -120,6 +120,9 @@ namespace Chage {
                         if (VerticalMerge.Run(app) == 0)
                             MessageBox.Show(owner, "没有找到连续相同的值或可并入上方的空白单元格。", "纵向合并");
                         break;
+                    case "mergeIntoOne":
+                        MergeIntoOne.Run(app);
+                        break;
                     case "removeHyperlinks":
                         string linkResult = SheetHyperlinks.Remove(app.ActiveSheet as Excel.Worksheet, count =>
                             MessageBox.Show(owner, "当前工作表中有 " + count + " 处 HYPERLINK 公式。去除链接会将这些公式转为当前计算结果。是否继续？",

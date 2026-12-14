@@ -5,6 +5,7 @@
       <button id="collect" size="large" label="多簿合为多表" getImage="Icon" onAction="Click" screentip="多个工作簿 → 一个工作簿、多张表" supertip="将所选工作簿的全部普通工作表复制到一个新工作簿，保留各自的表格布局。"/>
       <button id="stack" size="large" label="多簿合为一表" getImage="Icon" onAction="Click" screentip="多个工作簿 → 一张汇总表" supertip="按表头对齐所有明细行，追加到一张工作表，显示来源文件和工作表。"/>
       <button id="mergeVertical" size="large" label="纵向合并" getImage="Icon" onAction="Click" screentip="纵向合并" supertip="选中一列连续数据，不含表头。将连续相同的值和下方空白合并居中，遇到不同值另起一组。每组只保留首格的值。"/>
+      <button id="mergeIntoOne" size="large" label="合并归一" getImage="Icon" onAction="Click" screentip="合并归一" supertip="将选区合并成一个单元格，内容按原顺序逐项换行并居中。保留重复项，跳过空白格。多列时按行从左到右读取，结果为文本。"/>
     </group>
     <group id="chageSplit" label="拆分">
       <button id="tabs" size="large" label="按列拆成工作表" getImage="Icon" onAction="Click" screentip="按列拆成工作表" supertip="选一列，例如“部门”，在同一个新工作簿中为每个部门生成一张表。"/>
