@@ -63,6 +63,14 @@ def icon(kind, size):
             line([(x*k, y*k) for x, y in points], GREEN, 3*k)
         line([(16*k, 9*k), (18*k, 4*k)], INK, 2*k)
         line([(16*k, 23*k), (14*k, 28*k)], INK, 2*k)
+    elif kind == 'splitLines':
+        k = size / 32
+        stroke = max(1, 2*k)
+        for y in (2, 12, 22):
+            box(8*k, y*k, 24*k, (y+8)*k, MINT, INK, stroke, k)
+            line([(12*k, (y+4)*k), (20*k, (y+4)*k)], INK, max(.8, 1.5*k))
+        for x, direction in ((1, 1), (31, -1)):
+            poly([(x*k, 16*k), ((x+5*direction)*k, 11*k), ((x+5*direction)*k, 21*k)], GREEN)
     elif kind == 'mergeIntoOne':
         k = size / 32
         stroke = max(1, 2*k)
@@ -214,7 +222,7 @@ def icon(kind, size):
 
 names=[('merge','当前簿选表合并'),('collect','多簿合为多表'),('stack','多簿合为一表'),('mergeVertical','纵向合并'),('mergeIntoOne','合并归一')]
 names += [('tabs','按列拆成工作表'),('files','按列拆成工作簿')]
-names += [('exportSheets','逐表另存工作簿'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
+names += [('exportSheets','逐表另存工作簿'),('splitLines','拆分成行'),('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
 names += [('removeHyperlinks','去除超链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
 names += [('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
