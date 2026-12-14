@@ -4,7 +4,7 @@ using Excel = Microsoft.Office.Interop.Excel;
 
 namespace Chage {
     internal static class MergeSelection {
-        static bool HasSpill(Excel.Range cells) {
+        internal static bool HasSpill(Excel.Range cells) {
             // Older Excel versions have no dynamic arrays or HasSpill property.
             try { return !object.Equals(((dynamic)cells).HasSpill, false); }
             catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return false; }

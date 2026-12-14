@@ -63,6 +63,17 @@ def icon(kind, size):
             line([(x*k, y*k) for x, y in points], GREEN, 3*k)
         line([(16*k, 9*k), (18*k, 4*k)], INK, 2*k)
         line([(16*k, 23*k), (14*k, 28*k)], INK, 2*k)
+    elif kind == 'pasteVisible':
+        k = size / 32
+        stroke = max(1, 2*k)
+        box(3*k, 4*k, 24*k, 30*k, WHITE, INK, stroke, 2*k)
+        box(8*k, 1*k, 19*k, 8*k, MINT, INK, stroke, 2*k)
+        for y in (12, 24):
+            line([(7*k, y*k), (17*k, y*k)], GREEN, 3*k)
+        for x in (7, 12):
+            line([(x*k, 18*k), ((x+3)*k, 18*k)], '#8EB7A7', stroke)
+        poly([(16*k, 13*k), (31*k, 13*k), (26*k, 20*k), (26*k, 26*k),
+              (21*k, 24*k), (21*k, 20*k)], GREEN, WHITE, k)
     elif kind == 'unmergeFill':
         k = size / 32
         stroke = max(1, 2*k)
@@ -236,7 +247,7 @@ names += [('exportSheets','逐表另存工作簿'),('splitLines','拆分成行')
 names += [('sheetIndex','生成工作表目录'),('backIndex','添加返回目录链接')]
 names += [('removeHyperlinks','去除超链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
-names += [('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
+names += [('pasteVisible','可见粘贴'),('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
 names += [('askAI','呼叫 AI')]
 names += [('officialAccount','关注公众号'),('contactChage','联系查哥'),('qqGroup','加入QQ群'),('chageHome','查哥主页')]
 names += [('donate','自愿捐赠'),('checkUpdates','检查更新')]

@@ -24,6 +24,9 @@ class Verify {
             if (args.Length == 1 && args[0] == "--merge-into-one") { VerifyMergeIntoOne.Run(app); return 0; }
             if (args.Length >= 1 && args[0] == "--split-lines") { VerifySplitLines.Run(app, args.Length > 1 ? args[1] : null); return 0; }
             if (args.Length >= 1 && args[0] == "--unmerge-fill") { VerifyUnmergeFill.Run(app, args.Length > 1 ? args[1] : null); return 0; }
+            if (args.Length == 1 && (args[0] == "--paste-visible" || args[0] == "--paste-visible-copy")) {
+                VerifyVisiblePaste.Run(app, args[0] == "--paste-visible-copy"); return 0;
+            }
             if (args.Length == 1 && args[0] == "--ai-grid") { VerifyAiGrid.Run(app); return 0; }
             if (args.Length == 1 && args[0] == "--remove-hyperlinks") { VerifyHyperlinks.Run(app); return 0; }
             if (args.Length == 1 && args[0] == "--release-sheets") { VerifySheetTools.RunRelease(app); return 0; }

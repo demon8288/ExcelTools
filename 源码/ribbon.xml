@@ -25,6 +25,10 @@
       <button id="nameSheets" size="large" label="按名称建工作表" getImage="Icon" onAction="Click" screentip="用选区中的名称创建工作表" supertip="将选定的名称逐个用作新工作表标签，追加到当前工作簿末尾。"/>
     </group>
     <group id="chageSheetView" label="工作表与视图">
+      <splitButton id="pasteVisibleOptions" size="large">
+        <button id="pasteVisible" label="可见粘贴" getImage="Icon" onAction="Click" screentip="粘贴到筛选后的可见单元格" supertip="复制数据，选中筛选后的目标首格或目标区域，点击此按钮粘贴值。连续数据可选择是否跳过隐藏行。点下拉箭头可恢复粘贴方式提示。"/>
+        <menu id="pasteVisibleMenu"><button id="pasteVisibleReset" label="恢复粘贴方式提示" onAction="Click"/></menu>
+      </splitButton>
       <button id="showSheets" size="large" label="取消隐藏所有工作表" getImage="Icon" onAction="Click" screentip="显示当前簿所有工作表" supertip="一次显示普通隐藏和深度隐藏的工作表，并报告显示张数。"/>
       <button id="releaseSheets" size="large" label="解除" getImage="Icon" onAction="Click" screentip="解除" supertip="逐张处理当前工作簿的普通工作表（含隐藏表），并在新工作簿中列出每张表的结果。"/>
       <splitButton id="spotOptions" size="large">
