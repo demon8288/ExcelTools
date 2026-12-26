@@ -10,9 +10,13 @@ $excel=Interop 'GAC_MSIL' 'Microsoft.Office.Interop.Excel'
 $office=Interop 'GAC_MSIL' 'office'
 $ext=Interop 'GAC' 'Extensibility'
 [xml]$ribbon=Get-Content -LiteralPath '源码/ribbon.xml' -Raw -Encoding UTF8
-$icons=foreach($button in $ribbon.SelectNodes("//*[@getImage='Icon']")){
+$imageIds=foreach($control in $ribbon.SelectNodes("//*[@getImage='Icon']")){
+    if($control.GetAttribute('tag')){ $control.GetAttribute('tag') }
+    else{ $control.GetAttribute('id') }
+}
+$icons=foreach($imageId in ($imageIds | Sort-Object -Unique)){
     foreach($size in 16,32){
-        $name=$button.GetAttribute('id')+'-'+$size+'.png'
+        $name=$imageId+'-'+$size+'.png'
         $icon=Get-Item -LiteralPath (Join-Path '图标' $name)
         '/resource:'+$icon.FullName+','+$name
     }

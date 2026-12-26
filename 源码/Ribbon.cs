@@ -74,8 +74,12 @@ namespace Chage {
             using(var reader=new StreamReader(typeof(Ribbon).Assembly.GetManifestResourceStream("ribbon.xml")))return reader.ReadToEnd();
         }
         public object Icon(Office.IRibbonControl control) {
+            // 折叠组可通过 tag 复用按钮图片，组和按钮仍有各自的 ID 和操作。
+            string imageId = control.Tag;
+            if (string.IsNullOrEmpty(imageId)) imageId = control.Id;
             object result;
-            if(!images.TryGetValue(control.Id,out result))images[control.Id]=result=Picture.Load(control.Id,32);
+            if (!images.TryGetValue(imageId, out result))
+                images[imageId] = result = Picture.Load(imageId, 32);
             return result;
         }
         public void Click(Office.IRibbonControl control) {

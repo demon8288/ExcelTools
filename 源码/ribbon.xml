@@ -1,30 +1,30 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="RibbonLoaded">
   <ribbon><tabs><tab id="chageTab" label="查哥工具箱">
-    <group id="chageGroup" label="合并">
+    <group id="chageGroup" label="合并" autoScale="true" getImage="Icon">
       <button id="merge" size="large" label="当前簿选表合并" getImage="Icon" onAction="Click" screentip="当前簿选表合并" supertip="勾选当前工作簿中的部分或全部工作表，汇总明细并核对行数。"/>
       <button id="collect" size="large" label="多簿合为多表" getImage="Icon" onAction="Click" screentip="多个工作簿 → 一个工作簿、多张表" supertip="将所选工作簿的全部普通工作表复制到一个新工作簿，保留各自的表格布局。"/>
       <button id="stack" size="large" label="多簿合为一表" getImage="Icon" onAction="Click" screentip="多个工作簿 → 一张汇总表" supertip="按表头对齐所有明细行，追加到一张工作表，显示来源文件和工作表。"/>
       <button id="mergeVertical" size="large" label="纵向合并" getImage="Icon" onAction="Click" screentip="纵向合并" supertip="选中一列连续数据，不含表头。将连续相同的值和下方空白合并居中，遇到不同值另起一组。每组只保留首格的值。"/>
       <button id="mergeIntoOne" size="large" label="合并归一" getImage="Icon" onAction="Click" screentip="合并归一" supertip="将选区合并成一个单元格，内容按原顺序逐项换行并居中。保留重复项，跳过空白格。多列时按行从左到右读取，结果为文本。"/>
     </group>
-    <group id="chageSplit" label="拆分">
+    <group id="chageSplit" label="拆分" autoScale="true" getImage="Icon">
       <button id="tabs" size="large" label="按列拆成工作表" getImage="Icon" onAction="Click" screentip="按列拆成工作表" supertip="选一列，例如“部门”，在同一个新工作簿中为每个部门生成一张表。"/>
       <button id="files" size="large" label="按列拆成工作簿" getImage="Icon" onAction="Click" screentip="按列拆成工作簿" supertip="选一列，例如“部门”，为每个部门生成一个可单独发送的 Excel 文件。"/>
       <button id="exportSheets" size="large" label="逐表另存工作簿" getImage="Icon" onAction="Click" screentip="一张工作表保存为一份文件" supertip="把当前工作簿的每张普通工作表（含隐藏表）分别保存为一个独立的 .xlsx 文件。"/>
       <button id="splitLines" size="large" label="拆分成行" getImage="Icon" onAction="Click" screentip="拆分成行" supertip="选中一个含换行的单元格，按原顺序向下拆成每行一格。自动取消原合并，保留重复项和空行，下方已有内容时停止。"/>
       <button id="unmergeFill" size="large" label="拆分填充" getImage="Icon" onAction="Click" screentip="拆分填充" supertip="选中一个或多个合并区域，取消合并，并将每组原有的内容填入该组的每一格。未合并的单元格保持原样。"/>
     </group>
-    <group id="chageNavigation" label="导航">
+    <group id="chageNavigation" label="导航" autoScale="true" getImage="Icon">
       <button id="sheetIndex" size="large" label="生成工作表目录" getImage="Icon" onAction="Click" screentip="生成或刷新工作表目录" supertip="把目录放在最前面，点击表名即可跳转到对应工作表。"/>
       <button id="backIndex" size="large" label="添加返回目录链接" getImage="Icon" onAction="Click" screentip="从各工作表返回目录" supertip="刷新目录，并在其余各表首行最后一项右侧添加返回目录链接。"/>
       <button id="removeHyperlinks" size="large" label="去除超链接" getImage="Icon" onAction="Click" screentip="去除当前工作表的所有超链接" supertip="清除当前表中单元格和图形的链接，保留文字与格式。遇到 HYPERLINK 公式时，确认后将其转为当前值。"/>
     </group>
-    <group id="chageBatch" label="文件与名称">
+    <group id="chageBatch" label="文件与名称" autoScale="true" getImage="Icon">
       <button id="listFiles" size="large" label="提取文件名" getImage="Icon" onAction="Click" screentip="提取文件名和后缀名" supertip="选择文件夹后，在新工作簿 A 列列出本层文件名，B 列列出带点的后缀。"/>
       <button id="nameBooks" size="large" label="按名称建工作簿" getImage="Icon" onAction="Click" screentip="用选区中的名称创建工作簿" supertip="为每个非空单元格创建一份空白 .xlsx。名称无效或重名时，列出需修改的单元格。"/>
       <button id="nameSheets" size="large" label="按名称建工作表" getImage="Icon" onAction="Click" screentip="用选区中的名称创建工作表" supertip="将选定的名称逐个用作新工作表标签，追加到当前工作簿末尾。"/>
     </group>
-    <group id="chageSheetView" label="工作表与视图">
+    <group id="chageSheetView" label="工作表与视图" autoScale="true" getImage="Icon">
       <splitButton id="pasteVisibleOptions" size="large">
         <button id="pasteVisible" label="可见粘贴" getImage="Icon" onAction="Click" screentip="粘贴到筛选后的可见单元格" supertip="复制数据，选中筛选后的目标首格或目标区域，点击此按钮粘贴值。连续数据可选择是否跳过隐藏行。点下拉箭头可恢复粘贴方式提示。"/>
         <menu id="pasteVisibleMenu"><button id="pasteVisibleReset" label="恢复粘贴方式提示" onAction="Click"/></menu>
@@ -36,17 +36,17 @@
         <menu id="spotMenu"><button id="spotColor" label="自定义聚光灯颜色…" onAction="Click"/></menu>
       </splitButton>
     </group>
-    <group id="chageAI" label="AI 助手">
+    <group id="chageAI" label="AI 助手" getImage="Icon" tag="askAI">
       <button id="askAI" size="large" label="呼叫 AI" getImage="Icon" onAction="Click" screentip="打开或收起 AI 助手" supertip="选择 DeepSeek 官方或硅基流动，提问、分析选区或解释公式。输入“根据 A 列的留言，把情绪写入 B 列”可逐行填写情绪。"/>
     </group>
-    <group id="chageAbout" label="关于查哥">
+    <group id="chageAbout" label="关于查哥" autoScale="true" getImage="Icon" tag="chageHome">
       <button id="officialAccount" size="large" label="关注公众号" getImage="Icon" onAction="Click" screentip="关注查查成长营" supertip="显示公众号二维码，用微信扫一扫关注。"/>
       <button id="contactChage" size="large" label="联系查哥" getImage="Icon" onAction="Click" screentip="联系查哥" supertip="显示查哥的微信二维码。"/>
       <button id="qqGroup" size="large" label="加入QQ群" getImage="Icon" onAction="Click" screentip="加入QQ群" supertip="显示群二维码，用手机 QQ 扫一扫加入群聊。"/>
       <button id="chageHome" size="large" label="查哥主页" getImage="Icon" onAction="Click" screentip="打开查哥主页" supertip="用默认浏览器打开 www.claioffice.com。"/>
       <button id="donate" size="large" label="自愿捐赠" getImage="Icon" onAction="Click" screentip="自愿捐赠" supertip="查看微信和支付宝收款码，自愿支持查哥工具箱。"/>
     </group>
-    <group id="chageVersion" getLabel="VersionLabel">
+    <group id="chageVersion" getLabel="VersionLabel" getImage="Icon" tag="checkUpdates">
       <button id="checkUpdates" size="large" getLabel="UpdateLabel" getImage="Icon" onAction="Click" screentip="检查更新" supertip="查看最新正式版。如果有新版，可以打开下载页。"/>
     </group>
   </tab></tabs></ribbon>

@@ -1,6 +1,7 @@
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 from math import floor
+import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / '图标'
@@ -9,6 +10,7 @@ GREEN = '#16875C'
 INK = '#24775C'
 MINT = '#E1F6EC'
 WHITE = '#F7FCF9'
+GROUPS = ('chageGroup', 'chageSplit', 'chageNavigation', 'chageBatch', 'chageSheetView')
 
 def icon(kind, size):
     # Draw each size on its own grid, then antialias its contours.
@@ -33,7 +35,54 @@ def icon(kind, size):
         ImageDraw.Draw(mask).ellipse((0, 0, avatar.width-1, avatar.height-1), fill=255)
         avatar.putalpha(mask)
         return avatar.resize((size, size), Image.Resampling.LANCZOS)
-    if kind == 'donate':
+    if kind in GROUPS:
+        # Collapsed groups use a 32-unit canvas, with fewer details at 16 px.
+        scale = im.width / 32
+        def circle(x, y, radius, fill, edge=None, width=2):
+            draw.ellipse(pts([(x-radius, y-radius), (x+radius, y+radius)]),
+                         fill=fill, outline=edge, width=round(width*scale))
+        if kind == 'chageGroup':
+            for y in (7, 25):
+                line([(8, y), (11, y), (18, 16), (24, 16)], GREEN, 3.6)
+                box(2, y-4, 10, y+4, MINT, GREEN, 2, 1.5)
+            poly([(21, 9), (31, 16), (21, 23)], GREEN)
+        elif kind == 'chageSplit':
+            violet = '#8760D6'
+            for y in (8, 24):
+                line([(9, 16), (12, 16), (19, y), (24, y)], violet, 3.6)
+                poly([(22, y-6), (31, y), (22, y+6)], violet)
+            box(2, 11, 12, 21, '#F0E8FF', violet, 2, 2)
+        elif kind == 'chageNavigation':
+            teal = '#138794'
+            circle(16, 16, 14.5, '#E1FAFC', teal, 2.5)
+            if not small:
+                for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    line([(16+9*x, 16+9*y), (16+12*x, 16+12*y)], teal, 1.6)
+            poly([(8, 24), (12, 12), (20, 20)], '#18506F')
+            poly([(24, 8), (12, 12), (20, 20)], '#E64F3A')
+            circle(16, 16, 1.8, WHITE)
+        elif kind == 'chageBatch':
+            edge = '#AC680E'
+            poly([(2, 26), (2, 5), (12, 5), (15, 8), (28, 8), (28, 26)],
+                 '#F4A824', edge, 1.8)
+            box(5, 10, 26, 18, '#FFF9E5', rad=1)
+            poly([(2, 27), (5, 13), (30.5, 13), (27.5, 27)], '#FFD866', edge, 1.8)
+        else:
+            blue = '#2876BB'
+            box(1, 3, 26, 25, '#DAEFFF', blue, 2, 2)
+            box(2, 4, 25, 10, blue)
+            for x in (9, 17):
+                line([(x, 9), (x, 24)], blue, 1.5)
+            for y in (14, 19):
+                line([(2, y), (25, y)], blue, 1.5)
+            # Eye over the lower right of the worksheet.
+            poly([(10, 22), (14, 17.5), (18, 15.5), (23, 15.5), (27, 17.5),
+                  (31, 22), (27, 26.5), (23, 28.5), (18, 28.5), (14, 26.5)],
+                 '#FFFFFF', '#17558E', 2)
+            circle(20.5, 22, 4, blue)
+            if not small:
+                circle(19, 20.5, 1.2, '#FFFFFF')
+    elif kind == 'donate':
         k = size / 32
         # Heart above an open hand.
         heart = [(16,17), (7,9), (7,6), (9,3), (13,3), (16,6),
@@ -251,6 +300,11 @@ names += [('pasteVisible','可见粘贴'),('showSheets','取消隐藏所有工�
 names += [('askAI','呼叫 AI')]
 names += [('officialAccount','关注公众号'),('contactChage','联系查哥'),('qqGroup','加入QQ群'),('chageHome','查哥主页')]
 names += [('donate','自愿捐赠'),('checkUpdates','检查更新')]
+for key in GROUPS:
+    for size in (16, 32):
+        icon(key, size).save(OUT / f'{key}-{size}.png')
+if '--groups-only' in sys.argv:
+    sys.exit()
 for key,_ in names:
     for size in (16,32):
         icon(key,size).save(OUT/f'{key}-{size}.png')

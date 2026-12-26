@@ -1,4 +1,4 @@
-查哥工具箱 1.20.0  |  Windows 桌面版 Microsoft Excel
+查哥工具箱 1.20.1  |  Windows 桌面版 Microsoft Excel
 
 安装
 1. 保存正在编辑的工作簿，关闭所有 Excel 窗口。
