@@ -82,6 +82,26 @@ def icon(kind, size):
             circle(20.5, 22, 4, blue)
             if not small:
                 circle(19, 20.5, 1.2, '#FFFFFF')
+    elif kind in ('residentId', 'bankAmount', 'colorStats'):
+        scale = im.width / 32
+        if kind == 'residentId':
+            blue = '#186AA3'
+            box(1, 5, 31, 27, '#EBF6FF', blue, 2.2, 3)
+            draw.ellipse(pts([(6, 9), (13, 16)]), fill=blue)
+            box(4.5, 17, 14.5, 23, blue, rad=3)
+            for y, end in ((11, 26), (16, 23), (21, 27)):
+                line([(17, y), (end, y)], blue, 2.3)
+        elif kind == 'bankAmount':
+            box(1, 6, 31, 26, MINT, GREEN, 2.1, 3)
+            line([(10, 10), (16, 16), (22, 10)], INK, 2.5)
+            line([(16, 16), (16, 23)], INK, 2.5)
+            for y in (16, 20):
+                line([(10, y), (22, y)], INK, 2.2)
+            for y, x, dx in ((5, 25, -5), (27, 7, 5)):
+                poly([(x, y), (x+dx, y-5), (x+dx, y+5)], GREEN)
+        else:
+            for x, top, color in ((2, 17, '#DC5742'), (12, 4, '#188568'), (22, 10, '#3977C4')):
+                box(x, top, x+8, 29, color, rad=1.5)
     elif kind == 'donate':
         k = size / 32
         # Heart above an open hand.
@@ -297,15 +317,18 @@ names += [('sheetIndex','生成工作表目录'),('backIndex','添加返回目�
 names += [('removeHyperlinks','去除超链接')]
 names += [('listFiles','提取文件名'),('nameBooks','按名称建工作簿'),('nameSheets','按名称建工作表')]
 names += [('pasteVisible','可见粘贴'),('showSheets','取消隐藏所有工作表'),('spotlight','聚光灯')]
+data_tools = [('residentId','身份证提取'),('bankAmount','金额互转'),('colorStats','颜色统计')]
+names += data_tools
 names += [('askAI','呼叫 AI')]
 names += [('officialAccount','关注公众号'),('contactChage','联系查哥'),('qqGroup','加入QQ群'),('chageHome','查哥主页')]
 names += [('donate','自愿捐赠'),('checkUpdates','检查更新')]
-for key in GROUPS:
+only_tools = '--data-tools-only' in sys.argv
+for key in (() if only_tools else GROUPS):
     for size in (16, 32):
         icon(key, size).save(OUT / f'{key}-{size}.png')
 if '--groups-only' in sys.argv:
     sys.exit()
-for key,_ in names:
+for key,_ in (data_tools if only_tools else names):
     for size in (16,32):
         icon(key,size).save(OUT/f'{key}-{size}.png')
 # Preview shows the exact PNG files on light and dark surfaces.

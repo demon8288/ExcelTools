@@ -120,6 +120,9 @@ namespace Chage {
                 var wb=app.ActiveWorkbook;
                 if(wb==null)throw new InvalidOperationException("请先打开要处理的工作簿。");
                 switch(control.Id) {
+                    case "residentId": case "bankAmount": case "colorStats":
+                        DataToolsDialog.Run(app, owner, control.Id);
+                        return;
                     case "mergeVertical":
                         if (VerticalMerge.Run(app) == 0)
                             MessageBox.Show(owner, "没有找到连续相同的值或可并入上方的空白单元格。", "纵向合并");
