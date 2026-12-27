@@ -26,14 +26,14 @@ namespace Chage {
         }
 
         static Excel.Range Destination(Excel.Range source, Excel.Range start, int height, int width,
-                                       Excel.Range sample = null) {
+                                       Excel.Range fillSample = null, Excel.Range fontSample = null) {
             RequireCell(start, "输出起点");
             Excel.Worksheet sheet = start.Worksheet;
             if (sheet.ProtectContents) throw new InvalidOperationException("目标工作表已保护，请改选可写的工作表。");
             if (start.Row + height - 1 > sheet.Rows.Count || start.Column + width - 1 > sheet.Columns.Count)
                 throw new InvalidOperationException("输出范围超出工作表边界，请更换起点。");
             Excel.Range area = start.Resize[height, width];
-            if (Overlaps(area, source) || Overlaps(area, sample))
+            if (Overlaps(area, source) || Overlaps(area, fillSample) || Overlaps(area, fontSample))
                 throw new InvalidOperationException("输出位置与源区域或取色样本重叠，请改选其他空白位置。");
             // Mixed areas return null/DBNull rather than a Boolean for these two properties.
             if (!object.Equals(area.MergeCells, false))
@@ -132,15 +132,20 @@ namespace Chage {
             Write(target, result, toUpper ? "@" : "0.00");
         }
 
-        internal static int Statistics(Excel.Range source, Excel.Range start, Excel.Range sample,
-                                       bool font, bool displayed, bool visibleOnly, int color,
-                                       bool[] metrics, bool headers) {
+        internal static int Statistics(Excel.Range source, Excel.Range start, int? fillColor, int? fontColor,
+                                       bool displayed, bool visibleOnly, bool[] metrics, bool headers,
+                                       Excel.Range fillSample = null, Excel.Range fontSample = null) {
             if (source == null) throw new InvalidOperationException("请选择统计区域。");
             if (!metrics.Any(f => f)) throw new InvalidOperationException("请至少选择一项统计。");
-            Excel.Range target = Destination(source, start, headers ? 2 : 1, metrics.Count(f => f), sample);
-            if (sample != null) color = ColorStats.Sample(sample, font, displayed);
+            if (fillSample != null) fillColor = ColorStats.Sample(fillSample, false, displayed);
+            if (fontSample != null) fontColor = ColorStats.Sample(fontSample, true, displayed);
+            if (!fillColor.HasValue && !fontColor.HasValue)
+                throw new InvalidOperationException("请至少选择填充颜色或字体颜色中的一项。");
+            Excel.Range target = Destination(source, start, headers ? 2 : 1, metrics.Count(f => f),
+                fillSample, fontSample);
             int skipped;
-            object[,] values = ColorStats.Calculate(source, font, displayed, visibleOnly, color, metrics, headers, out skipped);
+            object[,] values = ColorStats.Calculate(source, fillColor, fontColor, displayed, visibleOnly,
+                metrics, headers, out skipped);
             Write(target, values, "General");
             return skipped;
         }

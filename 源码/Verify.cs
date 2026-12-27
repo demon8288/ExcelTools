@@ -9,8 +9,8 @@ class Verify {
     [STAThread] static int Main(string[] args){
         X.Application app=null; X.Workbook source=null, merged=null, tabs=null;
         try{
-            if (args.Length >= 1 && args[0] == "--data-tools") {
-                VerifyDataTools.Run(args.Length > 1 ? args[1] : null);
+            if (args.Length >= 1 && (args[0] == "--data-tools" || args[0] == "--color-stats")) {
+                VerifyDataTools.Run(args.Length > 1 ? args[1] : null, args[0] == "--color-stats");
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--ai") { VerifyAi.Run(); return 0; }

@@ -28,11 +28,26 @@ internal static class VerifyDataTools {
         throw new Exception("未阻止写入：" + reason);
     }
 
-    static void CheckDialogs(Excel.Worksheet sheet, string folder) {
+    static CheckBox Box(Form form, string caption) {
+        return form.Controls.OfType<CheckBox>().Single(c => c.Text == caption);
+    }
+
+    static void SaveForm(Form form, string folder, string name) {
+        if (String.IsNullOrEmpty(folder)) return;
+        Directory.CreateDirectory(folder);
+        form.Update();
+        using (var bmp = new Bitmap(form.Width, form.Height)) {
+            form.DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size));
+            bmp.Save(Path.Combine(folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+
+    static void CheckDialogs(Excel.Worksheet sheet, string folder, bool colorOnly) {
         var doc = new XmlDocument();
         var dll = typeof(DataTools).Assembly;
         using (var xml = dll.GetManifestResourceStream("ribbon.xml")) doc.Load(xml);
         foreach (var id in new[] { "residentId", "bankAmount", "colorStats" }) {
+            if (colorOnly && id != "colorStats") continue;
             var button = doc.SelectSingleNode("//*[@id='" + id + "']");
             Check(button != null && button.Attributes["onAction"].Value == "Click" &&
                 button.ParentNode.Attributes["label"].Value == "数据处理", id + " 功能区入口");
@@ -56,23 +71,19 @@ internal static class VerifyDataTools {
                         l => l.Text.Contains("贰佰圆正")), "切换转换方向");
                     radios[0].Checked = true;
                 } else {
-                    Check(radios.Length == 2 && boxes.Length == 10 && boxes[0].Checked && boxes[1].Checked,
-                        "填充色和字体色、默认条件格式和可见单元格");
-                    for (int i = 2; i < 9; i++) boxes[i].Checked = i == 5;
-                    Check(!boxes[9].Checked, "单项不带表头");
-                    boxes[2].Checked = boxes[6].Checked = true;
-                    Check(boxes[9].Checked, "多项带表头");
+                    Check(radios.Length == 0 && Box(form, "填充颜色").Checked && !Box(form, "字体颜色").Checked &&
+                        Box(form, "包含条件格式产生的颜色").Checked && Box(form, "仅统计可见单元格").Checked,
+                        "默认仅勾选填充颜色，包含条件格式且仅统计可见单元格");
+                    foreach (string label in ColorStats.Labels) Box(form, label).Checked = label == "求和";
+                    Check(!Box(form, "写入表头").Checked, "单项不带表头");
+                    Box(form, "同色单元格数").Checked = Box(form, "平均值").Checked = true;
+                    Check(Box(form, "写入表头").Checked, "多项带表头");
                 }
                 if (!String.IsNullOrEmpty(folder)) {
-                    Directory.CreateDirectory(folder);
                     form.StartPosition = FormStartPosition.Manual;
                     form.Location = new Point(-16000, -16000);
                     form.Show();
-                    form.Update();
-                    using (var bmp = new Bitmap(form.Width, form.Height)) {
-                        form.DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size));
-                        bmp.Save(Path.Combine(folder, id + ".png"), System.Drawing.Imaging.ImageFormat.Png);
-                    }
+                    SaveForm(form, folder, colorOnly ? "colorStats-single" : id);
                     form.Hide();
                 }
             }
@@ -81,41 +92,105 @@ internal static class VerifyDataTools {
 
     // Use actual controls with ranges from the disposable workbook. No mouse or keyboard
     // automation, registry writes, or interaction with the user's active Excel instance.
-    static void CheckDialogActions(Excel.Worksheet sheet) {
-        var source = sheet.Range["A1:A3"];
+    static void CheckDialogActions(Excel.Worksheet sheet, string folder) {
+        var source = sheet.Range["A2:A4"];
         source.Value2 = new object[,] { { 100d }, { 200d }, { 300d } };
-        sheet.Range["A1:A2"].Font.Color = 255;
-        sheet.Range["A3"].Font.Color = 0;
+        source.Interior.Color = 65535;
+        sheet.Range["A3"].Interior.Color = 16777215;
+        sheet.Range["A2"].Font.Color = 0;
+        sheet.Range["A3:A4"].Font.Color = 255;
         using (var form = new DataToolsDialog("colorStats", source)) {
             form.StartPosition = FormStartPosition.Manual;
             form.Location = new Point(-16000, -16000);
             form.Show();
-            var boxes = form.Controls.OfType<CheckBox>().ToArray();
-            for (int i = 2; i < 9; i++) boxes[i].Checked = i == 2 || i == 5;
+            var fill = Box(form, "填充颜色");
+            var font = Box(form, "字体颜色");
+            var headers = Box(form, "写入表头");
+            foreach (string label in ColorStats.Labels) Box(form, label).Checked = label == "求和";
             var buttons = form.Controls.OfType<Button>().ToArray();
-            form.Controls.OfType<RadioButton>().Last().Checked = true;
-            buttons.Single(b => b.Text == "识别选区颜色").PerformClick();
-            var palette = form.Controls.OfType<ComboBox>().Single();
-            palette.DroppedDown = false;
-            Check(palette.Items.Count == 2 && palette.Items.Contains(255), "弹窗按字体颜色列出两个色块");
-            palette.SelectedItem = 255;
+            var confirm = buttons.Single(b => b.Text == "确定");
+            var pickFill = buttons.Single(b => b.AccessibleName == "填充颜色样本取色");
+            var pickFont = buttons.Single(b => b.AccessibleName == "字体颜色样本取色");
+            var scanFill = buttons.Single(b => b.AccessibleName == "填充颜色识别选区颜色");
+            var scanFont = buttons.Single(b => b.AccessibleName == "字体颜色识别选区颜色");
+            var fillList = form.Controls.OfType<ComboBox>().Single(c => c.AccessibleName == "填充颜色目标色");
+            var fontList = form.Controls.OfType<ComboBox>().Single(c => c.AccessibleName == "字体颜色目标色");
             var output = buttons.Last(b => b.Text == "选择…");
-            output.PerformClick();
-            form.ApplySelection(sheet.Range["D2"]);
+            Action<string> locate = address => { output.PerformClick(); form.ApplySelection(sheet.Range[address]); };
+            locate("D2");
+            fill.Checked = false;
+            Check(!confirm.Enabled && !pickFill.Enabled && !scanFont.Enabled, "未勾选时禁用提交和取色");
+            Refuses(() => form.Execute(), "至少勾选");
+            fill.Checked = true;
+            Refuses(() => form.Execute(), "填充颜色");
+            pickFill.PerformClick();
+            form.ApplySelection(sheet.Range["A2"]);
+            Check(confirm.Enabled && !fontList.Enabled, "填充样本单选可提交");
             form.Execute();
-            Check((string)sheet.Range["E2"].Value2 == "求和" && (double)sheet.Range["D3"].Value2 == 2 &&
-                (double)sheet.Range["E3"].Value2 == 300, "弹窗自动列色并写入多项统计");
-            buttons.Single(b => b.Text == "样本取色…").PerformClick();
+            Check((double)sheet.Range["D2"].Value2 == 400, "单选黄底写入 400");
+            font.Checked = true;
+            locate("D3");
+            Check(!confirm.Enabled && (int)fillList.SelectedItem == 65535, "勾选字体后保留底色，缺字色不提交");
+            Refuses(() => form.Execute(), "字体颜色");
+            scanFont.PerformClick();
+            fontList.DroppedDown = false;
+            Check(fontList.Items.Count == 2 && fontList.Items.Contains(255) && !confirm.Enabled,
+                "列出两种字色后等待明确选色");
+            fontList.SelectedItem = 255;
+            form.Execute();
+            Check((double)sheet.Range["D3"].Value2 == 300, "填充样本与自动识别字色组合得 300");
+            fill.Checked = false;
+            locate("D4");
+            form.Execute();
+            Check((double)sheet.Range["D4"].Value2 == 500, "单选红字忽略上次底色，写入 500");
+            fill.Checked = true;
+            pickFont.PerformClick();
             form.ApplySelection(sheet.Range["A3"]);
-            boxes[9].Checked = false;
-            output.PerformClick();
-            form.ApplySelection(sheet.Range["D5"]);
+            Box(form, "同色单元格数").Checked = true;
+            locate("F2");
+            Check(headers.Checked && confirm.Enabled, "两项独立取样，多选指标自动带表头");
+            SaveForm(form, folder, "colorStats-dual");
             form.Execute();
-            Check((double)sheet.Range["D5"].Value2 == 1 && (double)sheet.Range["E5"].Value2 == 300,
-                "弹窗重新点选字体样本、取消表头");
+            Check((string)sheet.Range["G2"].Value2 == "求和" && (double)sheet.Range["F3"].Value2 == 1 &&
+                (double)sheet.Range["G3"].Value2 == 300, "两个不同样本只输出一组结果");
+            scanFill.PerformClick();
+            fillList.DroppedDown = false;
+            Check(fillList.Items.Count == 2 && (int)fontList.SelectedItem == 255, "识别选区填充色时保留字体样本");
+            fillList.SelectedItem = 16777215;
+            headers.Checked = false;
+            locate("F5");
+            form.Execute();
+            Check((double)sheet.Range["F5"].Value2 == 1 && (double)sheet.Range["G5"].Value2 == 200,
+                "自动识别底色与字体样本混用，手动取消表头");
+            scanFont.PerformClick();
+            fontList.DroppedDown = false;
+            fontList.SelectedItem = 255;
+            fillList.SelectedItem = 65535;
+            locate("F7");
+            form.Execute();
+            Check((double)sheet.Range["F7"].Value2 == 1 && (double)sheet.Range["G7"].Value2 == 300,
+                "两个颜色列表分别选色，仅统计黄底红字");
+            Box(form, "求和").Checked = Box(form, "同色单元格数").Checked = false;
+            Check(!confirm.Enabled, "未选统计项目时禁止提交");
+            Refuses(() => form.Execute(), "统计项目");
+            Box(form, "求和").Checked = Box(form, "同色单元格数").Checked = true;
+            Box(form, "仅统计可见单元格").Checked = false;
+            Check(!confirm.Enabled && !(fillList.SelectedItem is int) && !(fontList.SelectedItem is int),
+                "更改可见范围重置两个目标色");
+            pickFill.PerformClick(); form.ApplySelection(sheet.Range["A2"]);
+            pickFont.PerformClick(); form.ApplySelection(sheet.Range["A3"]);
+            Box(form, "包含条件格式产生的颜色").Checked = false;
+            Check(!confirm.Enabled && !(fillList.SelectedItem is int) && !(fontList.SelectedItem is int),
+                "更改条件格式开关重置两个目标色");
+            pickFill.PerformClick(); form.ApplySelection(sheet.Range["A2"]);
+            pickFont.PerformClick(); form.ApplySelection(sheet.Range["A3"]);
+            buttons.First(b => b.Text == "选择…").PerformClick();
+            form.ApplySelection(sheet.Range["A2:A3"]);
+            Check(!confirm.Enabled && !(fillList.SelectedItem is int) && !(fontList.SelectedItem is int),
+                "重新选择来源区域后要求重新取色");
         }
         using (var next = new DataToolsDialog("colorStats", source)) {
-            var boxes = next.Controls.OfType<CheckBox>().Skip(2).Take(7).ToArray();
+            var boxes = ColorStats.Labels.Select(label => Box(next, label)).ToArray();
             Check(boxes.Count(b => b.Checked) == 2 && boxes[0].Checked && boxes[3].Checked,
                 "再次打开窗口记住统计项目");
         }
@@ -150,7 +225,7 @@ internal static class VerifyDataTools {
             sheet.Range["D2:D5"].Value2 = 1d;
             sheet.Range["D2"].EntireColumn.Hidden = true;
             var separate = sheet.Application.Union(sheet.Range["B2:B5"], sheet.Range["D2:D5"]);
-            DataTools.Statistics(separate, sheet.Range["J7"], null, false, true, true, 65535,
+            DataTools.Statistics(separate, sheet.Range["J7"], 65535, null, true, true,
                 new[] { true, false, false, true, false, false, false }, false);
             Check((double)sheet.Range["J7"].Value2 == 2 && (double)sheet.Range["K7"].Value2 == 60,
                 "首行被筛掉且另一块区域隐藏时按可见范围计算");
@@ -162,7 +237,7 @@ internal static class VerifyDataTools {
         }
     }
 
-    static void CheckWrite(Excel.Worksheet sheet) {
+    static void CheckWrite(Excel.Worksheet sheet, bool colorOnly) {
         var a = sheet.Range["A2:A4"];
         a.Value2 = new object[,] { { 100d }, { 200d }, { 300d } };
         a.Interior.Color = 65535;
@@ -172,19 +247,29 @@ internal static class VerifyDataTools {
         var start = sheet.Range["E2"];
         var last = sheet.Range["G3"];
         last.Formula = "=\"\"";
-        Refuses(() => DataTools.Statistics(a, start, first, false, true, true, 0, counts, true), "已有内容");
+        Refuses(() => DataTools.Statistics(a, start, null, null, true, true, counts, true, first), "已有内容");
         Check(start.Value2 == null && (bool)last.HasFormula, "表头和结果整体检查，保留空字符串公式");
         last.ClearContents();
-        DataTools.Statistics(a, start, first, false, true, true, 0, counts, true);
+        DataTools.Statistics(a, start, null, null, true, true, counts, true, first);
         Check((string)start.Value2 == "同色单元格数" && (double)last.Value2 == 200 &&
             (double)sheet.Range["F3"].Value2 == 600 && (double)sheet.Range["E3"].Value2 == 3,
             "统计项目和表头顺序、样本取色");
         first.Interior.Color = 255;
-        DataTools.Statistics(a, sheet.Range["H3"], null, false, true, true, 65535, sum, false);
+        DataTools.Statistics(a, sheet.Range["H3"], 65535, null, true, true, sum, false);
         Check((double)sheet.Range["H3"].Value2 == 500 && (double)sheet.Range["F3"].Value2 == 600 &&
             !(bool)sheet.Range["H3"].HasFormula, "改色后重新写入固定值，保留原统计值");
         var empty = sheet.Range["J3"];
-        Refuses(() => DataTools.Statistics(a, empty, empty, false, true, true, 0, sum, false), "重叠");
+        var fontSample = sheet.Range["N3"];
+        empty.Interior.Color = 65535;
+        fontSample.Font.Color = 255;
+        Refuses(() => DataTools.Statistics(a, sheet.Range["H2"], null, null, true, true, counts, true,
+            empty, fontSample), "重叠");
+        Refuses(() => DataTools.Statistics(a, sheet.Range["L2"], null, null, true, true, counts, true,
+            empty, fontSample), "重叠");
+        Refuses(() => DataTools.Statistics(a, first, 65535, 255, true, true, sum, false), "重叠");
+        Check(empty.Value2 == null && fontSample.Value2 == null &&
+            sheet.Range["L2"].Value2 == null && (double)first.Value2 == 100, "保护源区域及两个空白样本格");
+        if (colorOnly) return;
         Refuses(() => DataTools.Amounts(a, first, true), "重叠");
         sheet.Range["L4:M4"].Merge();
         Refuses(() => DataTools.Amounts(a, sheet.Range["L2"], true), "合并");
@@ -195,10 +280,12 @@ internal static class VerifyDataTools {
         Check((double)first.Value2 == 100 && empty.Value2 == null, "原区域和空白样本未改变");
     }
 
-    internal static void Run(string folder) {
-        VerifyResidentId.Run();
-        Check(true, "身份证算法、校验码、生日、春节、闰日和旧号");
-        VerifyBankAmount.Run();
+    internal static void Run(string folder, bool colorOnly = false) {
+        if (!colorOnly) {
+            VerifyResidentId.Run();
+            Check(true, "身份证算法、校验码、生日、春节、闰日和旧号");
+            VerifyBankAmount.Run();
+        }
         Application.EnableVisualStyles();
         int[] previous = Process.GetProcessesByName("EXCEL").Select(p => p.Id).ToArray();
         var app = new Excel.Application();
@@ -217,15 +304,17 @@ internal static class VerifyDataTools {
             app.DisplayAlerts = false;
             book = app.Workbooks.Add(Excel.XlWBATemplate.xlWBATWorksheet);
             Excel.Worksheet first = (Excel.Worksheet)book.Sheets[1];
-            CheckDialogs(first, folder);
-            VerifyResidentId.RunExcel(first);
-            Check(true, "身份证实机提取、日期系统、单项和多项");
-            VerifyBankAmount.RunExcel((Excel.Worksheet)book.Worksheets.Add());
-            Check(true, "金额实机双向转换和源公式保护");
+            CheckDialogs(first, folder, colorOnly);
+            if (!colorOnly) {
+                VerifyResidentId.RunExcel(first);
+                Check(true, "身份证实机提取、日期系统、单项和多项");
+                VerifyBankAmount.RunExcel((Excel.Worksheet)book.Worksheets.Add());
+                Check(true, "金额实机双向转换和源公式保护");
+            }
             VerifyColorStats.Run(app, (Excel.Worksheet)book.Worksheets.Add());
-            CheckWrite((Excel.Worksheet)book.Worksheets.Add());
-            CheckFilteredOutput((Excel.Worksheet)book.Worksheets.Add());
-            CheckDialogActions((Excel.Worksheet)book.Worksheets.Add());
+            CheckWrite((Excel.Worksheet)book.Worksheets.Add(), colorOnly);
+            if (!colorOnly) CheckFilteredOutput((Excel.Worksheet)book.Worksheets.Add());
+            CheckDialogActions((Excel.Worksheet)book.Worksheets.Add(), folder);
             Check(app.EnableEvents, "事件状态恢复");
         } finally {
             try { if (book != null) book.Close(false); }

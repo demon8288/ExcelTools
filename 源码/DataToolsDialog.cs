@@ -7,24 +7,53 @@ using Excel = Microsoft.Office.Interop.Excel;
 
 namespace Chage {
     internal sealed class DataToolsDialog : Form {
-        enum Pick { Source, Output, Sample }
+        enum Pick { Source, Output, FillSample, FontSample }
+        sealed class ColorRow {
+            internal readonly CheckBox Option = new CheckBox();
+            internal readonly ComboBox Palette = new ComboBox();
+            readonly ToolTip detail = new ToolTip();
+            Excel.Range sample;
+            internal string SampleAddress { get; private set; }
+
+            internal ColorRow() {
+                Palette.Disposed += delegate { detail.Dispose(); };
+            }
+            internal int? Color {
+                get { return Option.Checked ? Palette.SelectedItem as int? : null; }
+            }
+            internal Excel.Range ActiveSample {
+                get { return Option.Checked ? sample : null; }
+            }
+            internal void SetColors(int[] colors = null, Excel.Range picked = null) {
+                sample = picked;
+                SampleAddress = picked == null ? null : picked.Address[false, false];
+                detail.SetToolTip(Palette, picked == null ? null : "取色样本 " + Address(picked));
+                Palette.BeginUpdate();
+                try {
+                    Palette.Items.Clear();
+                    if (colors == null) Palette.Items.Add("请选择颜色");
+                    else foreach (int color in colors) Palette.Items.Add(color);
+                    // 多个候选颜色时，等待用户明确选择，避免自动按第一个色块统计。
+                    Palette.SelectedIndex = Palette.Items.Count == 1 ? 0 : -1;
+                } finally { Palette.EndUpdate(); }
+            }
+        }
         readonly string kind;
         readonly Color accent = Color.FromArgb(12, 117, 84);
         readonly TextBox input = new TextBox(), output = new TextBox();
         readonly CheckBox legacy = new CheckBox(), displayed = new CheckBox(), visibleOnly = new CheckBox(),
                           headers = new CheckBox();
-        readonly RadioButton fontColor = new RadioButton(), toUpper = new RadioButton();
+        readonly RadioButton toUpper = new RadioButton();
         readonly DateTimePicker cutoff = new DateTimePicker();
-        readonly ComboBox palette = new ComboBox();
+        ColorRow fill, font;
         readonly Label hint = new Label();
         readonly Button submit = new Button();
         CheckBox[] checks;
         Pick pending;
-        Excel.Range source, start, sample;
+        Excel.Range source, start;
         int y;
         bool headerEdited;
         readonly string sourceName, title;
-        string sampleAddress;
         const string Settings = @"Software\Chage\ExcelToolbox";
         const string StatsKey = "ColorStatisticsItems";
         static int lastItems = -1;
@@ -78,7 +107,7 @@ namespace Chage {
             heading.Font = new Font(Font.FontFamily, 14F, FontStyle.Bold);
             heading.ForeColor = accent;
             var subtitle = Caption(id == "residentId" ? "单列号码 · 不含表头" :
-                id == "bankAmount" ? "按来源区域逐格转换" : "结果按本次选区计算",
+                id == "bankAmount" ? "按来源区域逐格转换" : "双选时，两个条件须同时满足",
                 262, 17, 248, 32);
             subtitle.TextAlign = ContentAlignment.MiddleRight;
             subtitle.ForeColor = Color.DimGray;
@@ -186,45 +215,15 @@ namespace Chage {
         }
 
         void ColorOptions() {
-            Caption("统计依据", 22, y, 95, 30);
-            Place(new RadioButton { Checked = true }, "填充颜色", 118, y, 155, 30);
-            Place(fontColor, "字体颜色", 295, y, 155, 30);
-            y += 37;
             Place(displayed, "包含条件格式产生的颜色", 22, y, 246, 28);
             Place(visibleOnly, "仅统计可见单元格", 295, y, 215, 28);
             displayed.Checked = visibleOnly.Checked = true;
-            y += 43;
-            Picker("样本取色…", Pick.Sample, 22, y, 108);
-            var scan = Place(new Button(), "识别选区颜色", 138, y, 133, 32);
-            palette.DropDownStyle = ComboBoxStyle.DropDownList;
-            palette.AccessibleName = "目标颜色";
-            palette.DrawMode = DrawMode.OwnerDrawFixed;
-            palette.ItemHeight = 24;
-            palette.DrawItem += DrawColor;
-            Place(palette, "", 282, y + 1, 230, 30);
-            ClearColors();
-            scan.Click += delegate {
-                try {
-                    if (source == null) throw new InvalidOperationException("请选择统计区域。");
-                    if (!ConfirmLarge(this)) return;
-                    ClearColors();
-                    UseWaitCursor = true;
-                    int[] colors = ColorStats.Colors(source, fontColor.Checked, displayed.Checked, visibleOnly.Checked);
-                    if (colors.Length == 0) throw new InvalidOperationException("没有可用的单一颜色，请核对选区和筛选条件。");
-                    palette.BeginUpdate();
-                    try {
-                        palette.Items.Clear();
-                        foreach (int color in colors) palette.Items.Add(color);
-                        palette.SelectedIndex = 0;
-                    } finally { palette.EndUpdate(); }
-                    palette.DroppedDown = true;
-                } catch (Exception e) { Warn(this, e.Message); }
-                finally { UseWaitCursor = false; }
-            };
-            fontColor.CheckedChanged += delegate { ClearColors(); };
+            y += 36;
+            Divider();
+            fill = AddColorRow(false);
+            font = AddColorRow(true);
             displayed.CheckedChanged += delegate { ClearColors(); };
             visibleOnly.CheckedChanged += delegate { ClearColors(); };
-            y += 45;
             Divider();
             int selected = LoadItems();
             checks = ColorStats.Labels.Select((name, i) =>
@@ -244,17 +243,59 @@ namespace Chage {
             y += 41;
         }
 
-        void ClearColors() {
-            sample = null;
-            palette.Items.Clear();
-            palette.Items.Add("请选择目标颜色");
-            palette.SelectedIndex = 0;
+        ColorRow AddColorRow(bool isFont) {
+            var row = new ColorRow();
+            var name = isFont ? "字体颜色" : "填充颜色";
+            Place(row.Option, name, 22, y, 94, 32);
+            row.Option.Checked = !isFont;
+            var pick = Picker("样本取色…", isFont ? Pick.FontSample : Pick.FillSample, 118, y, 96);
+            var scan = Place(new Button(), "识别选区颜色", 220, y, 114, 32);
+            var palette = row.Palette;
+            pick.AccessibleName = name + "样本取色";
+            scan.AccessibleName = name + "识别选区颜色";
+            palette.DropDownStyle = ComboBoxStyle.DropDownList;
+            palette.AccessibleName = name + "目标色";
+            palette.DrawMode = DrawMode.OwnerDrawFixed;
+            palette.ItemHeight = 24;
+            palette.DrawItem += (s, e) => DrawColor(row, e);
+            Place(palette, "", 341, y + 1, 171, 30);
+            row.SetColors();
+            scan.Click += delegate { ScanColors(row, isFont); };
+            pick.Enabled = scan.Enabled = palette.Enabled = row.Option.Checked;
+            row.Option.CheckedChanged += delegate {
+                pick.Enabled = scan.Enabled = palette.Enabled = row.Option.Checked;
+                Explain();
+            };
+            palette.SelectedIndexChanged += delegate { Explain(); };
+            y += 41;
+            return row;
         }
 
-        void DrawColor(object sender, DrawItemEventArgs e) {
+        void ScanColors(ColorRow row, bool isFont) {
+            try {
+                if (source == null) throw new InvalidOperationException("请选择统计区域。");
+                if (!ConfirmLarge(this)) return;
+                UseWaitCursor = true;
+                int[] colors = ColorStats.Colors(source, isFont, displayed.Checked, visibleOnly.Checked);
+                if (colors.Length == 0) throw new InvalidOperationException("没有可用的单一颜色，请核对选区和筛选条件。");
+                row.SetColors(colors);
+                Explain();
+                row.Palette.DroppedDown = true;
+            } catch (Exception e) { Warn(this, e.Message); }
+            finally { UseWaitCursor = false; }
+        }
+
+        void ClearColors() {
+            fill.SetColors();
+            font.SetColors();
+            Explain();
+        }
+
+        static void DrawColor(ColorRow row, DrawItemEventArgs e) {
+            var palette = row.Palette;
             e.DrawBackground();
-            if (e.Index < 0 || e.Index >= palette.Items.Count) return;
-            var item = palette.Items[e.Index];
+            if (e.Index >= palette.Items.Count) return;
+            var item = e.Index < 0 ? "请选择颜色" : palette.Items[e.Index];
             var rect = e.Bounds;
             string label = item.ToString();
             if (item is int) {
@@ -268,8 +309,8 @@ namespace Chage {
                     e.Graphics.DrawLine(Pens.IndianRed, tile.Left, tile.Bottom, tile.Right, tile.Top);
                 rect.X += tile.Width + 10;
                 rect.Width -= tile.Width + 10;
-                label = (rgb == ColorStats.NoFill ? "无填充" : "#" + (color.ToArgb() & 0xffffff).ToString("X6")) +
-                    (sample == null ? "" : "  " + sampleAddress);
+                label = rgb == ColorStats.NoFill ? "无填充" : "#" + (color.ToArgb() & 0xffffff).ToString("X6");
+                if (row.SampleAddress != null) label = row.SampleAddress + "   " + label;
             }
             TextRenderer.DrawText(e.Graphics, label, e.Font, rect, e.ForeColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
@@ -281,6 +322,14 @@ namespace Chage {
                 cells.Worksheet.Name + "!" + cells.Address[false, false];
         }
 
+        string MissingCondition() {
+            if (!fill.Option.Checked && !font.Option.Checked) return "请至少勾选填充颜色或字体颜色中的一项。";
+            if (fill.Option.Checked && !fill.Color.HasValue) return "请为填充颜色选择样本或识别选区颜色。";
+            if (font.Option.Checked && !font.Color.HasValue) return "请为字体颜色选择样本或识别选区颜色。";
+            if (!checks.Any(c => c.Checked)) return "请至少勾选一个统计项目。";
+            return null;
+        }
+
         void Explain() {
             int count = checks == null ? 0 : checks.Count(box => box.Checked);
             string shape = kind == "residentId" ? "向右写入 " + count + " 列，空行保留原位。" :
@@ -288,6 +337,12 @@ namespace Chage {
                 "写入 " + (headers.Checked ? "2" : "1") + " 行 " + count + " 列固定值。改色后请重新统计。";
             hint.Text = shape + "\n请选择空白位置，已有内容不会被覆盖。";
             submit.Enabled = checks == null || count > 0;
+            if (kind == "colorStats") {
+                string message = MissingCondition();
+                submit.Enabled = message == null;
+                submit.BackColor = submit.Enabled ? accent : Color.FromArgb(219, 227, 224);
+                if (message != null) hint.Text = message + "\n更换统计区域或修改范围选项后，请重新取色。";
+            }
         }
 
         void Warn(IWin32Window parent, string message) {
@@ -304,7 +359,8 @@ namespace Chage {
 
         void SelectRange(Excel.Application app) {
             string prompt = pending == Pick.Output ? "请选择空白区域的起始单元格。" :
-                pending == Pick.Sample ? "请选择一个单元格作为" + (fontColor.Checked ? "字体色" : "填充色") + "样本。" :
+                pending == Pick.FillSample ? "请选择一个单元格作为填充颜色样本。" :
+                pending == Pick.FontSample ? "请选择一个单元格作为字体颜色样本。" :
                 kind == "residentId" ? "请选择一列身份证号码，不含表头。" : "请选择" + sourceName + "。";
             ApplySelection(app.InputBox(prompt, title + " · 选择区域", Type: 8) as Excel.Range);
         }
@@ -321,12 +377,10 @@ namespace Chage {
                 start = picked;
                 output.Text = Address(start);
             } else {
-                int color = ColorStats.Sample(picked, fontColor.Checked, displayed.Checked);
-                sample = picked;
-                sampleAddress = picked.Worksheet.Name + "!" + picked.Address[false, false];
-                palette.Items.Clear();
-                palette.Items.Add(color);
-                palette.SelectedIndex = 0;
+                bool isFont = pending == Pick.FontSample;
+                ColorRow row = isFont ? font : fill;
+                int color = ColorStats.Sample(picked, isFont, displayed.Checked);
+                row.SetColors(new[] { color }, picked);
             }
         }
 
@@ -336,11 +390,11 @@ namespace Chage {
             else if (kind == "bankAmount")
                 DataTools.Amounts(source, start, toUpper.Checked);
             else {
-                if (!(palette.SelectedItem is int))
-                    throw new InvalidOperationException("请先点击“样本取色”或“识别选区颜色”，选择目标颜色。");
+                string message = MissingCondition();
+                if (message != null) throw new InvalidOperationException(message);
                 var selected = checks.Select(c => c.Checked).ToArray();
-                int skipped = DataTools.Statistics(source, start, sample, fontColor.Checked, displayed.Checked,
-                    visibleOnly.Checked, (int)palette.SelectedItem, selected, headers.Checked);
+                int skipped = DataTools.Statistics(source, start, fill.Color, font.Color, displayed.Checked,
+                    visibleOnly.Checked, selected, headers.Checked, fill.ActiveSample, font.ActiveSample);
                 lastItems = 0;
                 for (int i = 0; i < selected.Length; i++) if (selected[i]) lastItems |= 1 << i;
                 return skipped;

@@ -39,7 +39,7 @@
     <group id="chageDataTools" label="数据处理" autoScale="true" getImage="Icon" tag="colorStats">
       <button id="residentId" size="large" label="身份证提取" getImage="Icon" onAction="Click" screentip="提取身份证信息" supertip="选择一列身份证号码，可同时提取出生日期、性别、周岁和属相。可指定年龄截止日期，支持勾选兼容 15 位旧号码。"/>
       <button id="bankAmount" size="large" label="金额互转" getImage="Icon" onAction="Click" screentip="金额大小写互转" supertip="数值按分四舍五入后转为中文大写金额，或将大写金额转为可计算的数值。结果另存到空白区域。"/>
-      <button id="colorStats" size="large" label="颜色统计" getImage="Icon" onAction="Click" screentip="按填充颜色或字体颜色统计" supertip="点选样本或识别选区颜色，可同时计数、求和、算平均值及最大最小值。默认包含条件格式、仅统计可见单元格。"/>
+      <button id="colorStats" size="large" label="颜色统计" getImage="Icon" onAction="Click" screentip="按填充色、字体色或两者组合统计" supertip="填充色和字体色可分别取色。双选时只统计同时符合两项条件的单元格。默认包含条件格式，且只统计可见单元格。"/>
     </group>
     <group id="chageAI" label="AI 助手" getImage="Icon" tag="askAI">
       <button id="askAI" size="large" label="呼叫 AI" getImage="Icon" onAction="Click" screentip="打开或收起 AI 助手" supertip="选择 DeepSeek 官方或硅基流动，提问、分析选区或解释公式。输入“根据 A 列的留言，把情绪写入 B 列”可逐行填写情绪。"/>
