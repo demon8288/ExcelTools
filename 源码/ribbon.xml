@@ -44,12 +44,16 @@
     <group id="chageAI" label="AI 助手" getImage="Icon" tag="askAI">
       <button id="askAI" size="large" label="呼叫 AI" getImage="Icon" onAction="Click" screentip="打开或收起 AI 助手" supertip="选择 DeepSeek 官方或硅基流动，提问、分析选区或解释公式。输入“根据 A 列的留言，把情绪写入 B 列”可逐行填写情绪。"/>
     </group>
-    <group id="chageAbout" label="关于查哥" autoScale="true" getImage="Icon" tag="chageHome">
-      <button id="officialAccount" size="large" label="关注公众号" getImage="Icon" onAction="Click" screentip="关注查查成长营" supertip="显示公众号二维码，用微信扫一扫关注。"/>
-      <button id="contactChage" size="large" label="联系查哥" getImage="Icon" onAction="Click" screentip="联系查哥" supertip="显示查哥的微信二维码。"/>
-      <button id="qqGroup" size="large" label="加入QQ群" getImage="Icon" onAction="Click" screentip="加入QQ群" supertip="显示群二维码，用手机 QQ 扫一扫加入群聊。"/>
-      <button id="chageHome" size="large" label="查哥主页" getImage="Icon" onAction="Click" screentip="打开查哥主页" supertip="用默认浏览器打开 www.claioffice.com。"/>
-      <button id="donate" size="large" label="自愿捐赠" getImage="Icon" onAction="Click" screentip="自愿捐赠" supertip="查看微信和支付宝收款码，自愿支持查哥工具箱。"/>
+    <group id="chageAbout" label="交流" getImage="Icon" tag="chageHome">
+      <!-- 把下拉箭头放到第二行，避免 Excel 将“查哥”拆开。 -->
+      <menu id="aboutMenu" label="关于查哥&#xA;" size="large" getImage="Icon" tag="chageHome" screentip="关于查哥" supertip="关注公众号、联系查哥、加入QQ群、访问主页或自愿捐赠。">
+        <button id="officialAccount" label="关注公众号" getImage="Icon" onAction="Click" screentip="关注查查成长营" supertip="显示公众号二维码，用微信扫一扫关注。"/>
+        <button id="contactChage" label="联系查哥" getImage="Icon" onAction="Click" screentip="联系查哥" supertip="显示查哥的微信二维码。"/>
+        <button id="qqGroup" label="加入QQ群" getImage="Icon" onAction="Click" screentip="加入QQ群" supertip="显示群二维码，用手机 QQ 扫一扫加入群聊。"/>
+        <button id="chageHome" label="查哥主页" getImage="Icon" onAction="Click" screentip="打开查哥主页" supertip="用默认浏览器打开 www.claioffice.com。"/>
+        <menuSeparator id="beforeDonate"/>
+        <button id="donate" label="自愿捐赠" getImage="Icon" onAction="Click" screentip="自愿捐赠" supertip="查看微信和支付宝收款码，自愿支持查哥工具箱。"/>
+      </menu>
     </group>
     <group id="chageVersion" getLabel="VersionLabel" getImage="Icon" tag="checkUpdates">
       <button id="checkUpdates" size="large" getLabel="UpdateLabel" getImage="Icon" onAction="Click" screentip="检查更新" supertip="查看最新正式版。如果有新版，可以打开下载页。"/>

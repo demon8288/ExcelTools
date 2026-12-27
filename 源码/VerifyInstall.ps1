@@ -1,7 +1,8 @@
-﻿param([string]$PreviousPackage,[switch]$UpgradeInPlace,[switch]$VerifyInstalled,[string]$FixturePath,[switch]$OpenHomepage,[switch]$UpdatesOnly)
+﻿param([string]$PreviousPackage,[switch]$UpgradeInPlace,[switch]$VerifyInstalled,[string]$FixturePath,[switch]$OpenHomepage,[switch]$UpdatesOnly,[switch]$AboutOnly)
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
-if($UpdatesOnly){$VerifyInstalled=$true}
+if($UpdatesOnly -and $AboutOnly){throw 'Choose one ribbon check.'}
+if($UpdatesOnly -or $AboutOnly){$VerifyInstalled=$true}
 else{
     if(!$FixturePath){$FixturePath=Join-Path $project '发布\培训记录练习.xlsx'}
     $FixturePath=(Resolve-Path -LiteralPath $FixturePath -ErrorAction Stop).Path
@@ -132,10 +133,40 @@ public static class RibbonMouse {
     }
 }
 "@ -ReferencedAssemblies System.Drawing
-function CheckButton($root,$name){
-    $b=WaitNamed $root $name
+function Get-AboutEntry($root){
+    $group=WaitNamed $root '交流'
+    $condition=[Windows.Automation.PropertyCondition]::new($auto::ControlTypeProperty,[Windows.Automation.ControlType]::MenuItem)
+    $items=$group.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)
+    if($items.Count -ne 1 -or $items[0].Current.Name.Trim() -ne '关于查哥'){throw 'Expected one About menu in 交流.'}
+    return $items[0]
+}
+function Find-AboutPopup($root){
+    # Excel 有时把浮层挂在菜单按钮下，有时作为独立窗口公开。
+    $condition=[Windows.Automation.AndCondition]::new(
+        [Windows.Automation.PropertyCondition]::new($auto::ProcessIdProperty,$root.Current.ProcessId),
+        [Windows.Automation.PropertyCondition]::new($auto::ClassNameProperty,'NetUIToolWindow'))
+    $popup=$root.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+    if(!$popup){$popup=$auto::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$condition)}
+    if($popup -and $popup.Current.Name.Trim() -eq '关于查哥'){return $popup}
+}
+function Open-AboutMenu($root){
+    $entry=Get-AboutEntry $root
+    $entry.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    $until=[DateTime]::Now.AddSeconds(5)
+    do{
+        $popup=Find-AboutPopup $root
+        if($popup){return $popup}
+        Start-Sleep -Milliseconds 100
+    }while([DateTime]::Now -lt $until)
+    throw 'About menu did not open.'
+}
+function CheckButton($root,$name,[switch]$About){
+    $surface=if($About){Open-AboutMenu $root}else{$root}
+    $b=WaitNamed $surface $name
     $r=$b.Current.BoundingRectangle
-    [RibbonMouse]::Click([int]($r.Left+$r.Width/2),[int]($r.Top+16),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
+    $y=if($About){$r.Top+$r.Height/2}else{$r.Top+16}
+    [RibbonMouse]::Click([int]($r.Left+$r.Width/2),[int]$y,$root.Current.ProcessId,[IntPtr]$surface.Current.NativeWindowHandle)
+    if($name -eq '查哥主页'){return}
     if($name -in @('多簿合为多表','多簿合为一表')){
         foreach($buttonId in @(2,1)){
             $notice=WaitNamed $auto::RootElement '跨工作簿合并提醒'
@@ -159,11 +190,37 @@ function CheckButton($root,$name){
         $files=@{'关注公众号'='official.png';'联系查哥'='contact.jpg';'加入QQ群'='group.jpg'}
         $cardFile=Join-Path (Join-Path $project '素材/关于查哥') $files[$name]
         [RibbonMouse]::CheckCard(($name+' · 查哥工具箱'),$root.Current.ProcessId,$cardFile)
+    }elseif($name -eq '自愿捐赠'){
+        try{
+            $wechat=(WaitNamed $dialog '微信支付').Current.BoundingRectangle
+            $alipay=(WaitNamed $dialog '支付宝').Current.BoundingRectangle
+            $codes=@($dialog.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) |
+                ForEach-Object {$_.Current.BoundingRectangle} |
+                Where-Object {$_.Width -gt 0 -and $_.Width -eq $_.Height} | Sort-Object Left)
+            if($codes.Count -ne 2 -or $codes[0].Left -ne $wechat.Left -or $codes[1].Left -ne $alipay.Left){
+                throw 'Expected a QR image under each payment label.'
+            }
+        }finally{[void][UiButton]::PostMessage([IntPtr]$dialog.Current.NativeWindowHandle,0x10,[IntPtr]::Zero,[IntPtr]::Zero)}
     }else{
         $cancel=WaitNamed $dialog '取消';Press $cancel
     }
     Start-Sleep -Milliseconds 450
     Write-Output ('OK clicked '+$name+' and verified its dialog.')
+}
+function Test-AboutMenu($root){
+    $entry=Get-AboutEntry $root
+    $popup=Open-AboutMenu $root
+    try{
+        $condition=[Windows.Automation.PropertyCondition]::new($auto::ControlTypeProperty,[Windows.Automation.ControlType]::MenuItem)
+        $names=$popup.FindAll([Windows.Automation.TreeScope]::Descendants,$condition) | ForEach-Object {$_.Current.Name}
+        if(($names -join '|') -ne '关注公众号|联系查哥|加入QQ群|查哥主页|自愿捐赠'){throw "Unexpected About menu: $names"}
+    }finally{$entry.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()}
+    foreach($label in @('关注公众号','联系查哥','加入QQ群','自愿捐赠')){CheckButton $root $label -About}
+    if($OpenHomepage){
+        CheckButton $root '查哥主页' -About
+        Start-Sleep -Milliseconds 800
+        Write-Output 'Clicked homepage; verify the URL in the default browser.'
+    }
 }
 function CheckExcel($showRibbon){
     $app=New-Object -ComObject Excel.Application
@@ -185,7 +242,7 @@ function CheckExcel($showRibbon){
             try{$tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()}
             catch{$tab.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
             Start-Sleep -Milliseconds 450
-            $anchor=if($UpdatesOnly){'检查更新'}else{'当前簿选表合并'}
+            $anchor=if($UpdatesOnly){'检查更新'}elseif($AboutOnly){'交流'}else{'当前簿选表合并'}
             if(!(Named $root $anchor)){
                 $rect=$tab.Current.BoundingRectangle
                 [RibbonMouse]::Click([int]($rect.Left+$rect.Width/2),[int]($rect.Top+$rect.Height/2),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
@@ -210,24 +267,20 @@ function CheckExcel($showRibbon){
                 }
                 return
             }
-            foreach($name in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿','逐表另存工作簿','生成工作表目录','添加返回目录链接','提取文件名','按名称建工作簿','按名称建工作表','取消隐藏所有工作表','聚光灯','关注公众号','联系查哥','加入QQ群','查哥主页')){
+            if($AboutOnly){Test-AboutMenu $root;return}
+            foreach($name in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿','逐表另存工作簿','生成工作表目录','添加返回目录链接','提取文件名','按名称建工作簿','按名称建工作表','取消隐藏所有工作表','聚光灯','交流')){
                 $b=WaitNamed $root $name
                 Write-Output ("OK ribbon "+$b.Current.Name+" "+$b.Current.BoundingRectangle)
             }
             if(Named $root '解除工作表保护'){throw 'Retired worksheet protection button still visible.'}
-            $first=Named $root '当前簿选表合并';$last=Named $root '查哥主页'
+            $first=Named $root '当前簿选表合并';$last=Get-AboutEntry $root
             $r1=$first.Current.BoundingRectangle;$r2=$last.Current.BoundingRectangle
             if($r1.Width -gt 0 -and $r2.Width -gt 0){
                 [RibbonMouse]::SaveRibbon([IntPtr]$root.Current.NativeWindowHandle,[int]$r1.Left-4,[int]$r1.Top-4,
                     [int]($r2.Right-$r1.Left+8),[int]($r1.Height+8),(Join-Path $resultDir 'Excel功能区实测.png'))
             }
-            foreach($label in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿','关注公众号','联系查哥','加入QQ群')) {CheckButton $root $label}
-            if($OpenHomepage){
-                $homeBounds=$last.Current.BoundingRectangle
-                [RibbonMouse]::Click([int]($homeBounds.Left+$homeBounds.Width/2),[int]($homeBounds.Top+16),$root.Current.ProcessId,[IntPtr]$root.Current.NativeWindowHandle)
-                Start-Sleep -Milliseconds 800
-                Write-Output 'Clicked homepage; verify the URL in the default browser.'
-            }
+            foreach($label in @('当前簿选表合并','多簿合为多表','多簿合为一表','按列拆成工作表','按列拆成工作簿')) {CheckButton $root $label}
+            Test-AboutMenu $root
         }
     }finally{
         if($showRibbon -and $collapsed){$app.CommandBars.ExecuteMso('MinimizeRibbon')}
@@ -252,7 +305,7 @@ try {
     Write-Output 'OK installed file version.'
     if(!$UpgradeInPlace -and !$VerifyInstalled){RunSetup;Write-Output "OK reinstalled from EXE."}
     CheckExcel $true
-    if($UpdatesOnly){return}
+    if($UpdatesOnly -or $AboutOnly){return}
     for($i=0;$i -lt 20 -and (Get-Process EXCEL -ErrorAction SilentlyContinue);$i++){Start-Sleep -Milliseconds 300}
     [GC]::Collect();[GC]::WaitForPendingFinalizers()
     CheckExcel $false
